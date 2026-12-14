@@ -95,4 +95,202 @@ Creare uno unit file di Systemd per permettere una shell aperta a tutti sulla re
 
 ------------------------------
 
+# Rendi una cartella leggibile solo da root
+    chmod 400 /PERCORSO/ASSOLUTO # Cambia i diritti in sola lettura da parte di owner (base ottale 010 000 000)
+    chown root:root /PERCORSO/ASSOLUTO # Cambia l'ownership del file a root user:group
+
+------------------------------
+
+# Configura un utente per poter fare cat dei logs ma non essere amministratore (va configurato sudoers in modo opportuno)
+#
+# Creo l'utente logreader
+    useradd -m logreader
+    passwd logreader
+
+# Controlla che l'utente creato non sia finito in wheel
+    id logreader # OUTPUT desiderato: "no such user"
+
+# Creo la regola sudoers
+    visudo -f /etc/sudoers.d/logreader
+
+# all'interno del file scrivo
+    logreader ALL(root) /usr/bin/cat /var/log/*
+
+# Noto che cosi' pero' e' vulnerabile ad argument injection quindi posso usare il wrapping con alias oppure una whitelist di caratteri permessi tramite espressioni regolari (regex) all'interno del file sudoers
+
+# Aliasing:
+    Cmnd_Alias LOGS = /usr/bin/cat /var/log/
+
+    logreader ALL=(root) LOGS
+
+#   Whitelist con regex
+    logreader ALL=(root) /usr/bin/cat ^/PERCORSO/ASSOLUTO/LOG/[a-zA-Z0-9_-][a-zA-Z0-9._-]*$ # assicurarsi che cat sia scrivibile solo da root per evitare che qualcuno lo sostituisca con codice arbitrario
+
+# esempio di regex per file log con timestamp precedente:
+    logreader ALL=(root) /usr/bin/cat ^/PERCORS/ASSOLUTO/LOG/[0-9]+-[a-zA-Z0-9_-]+[.]log$
+    # + indica una ripetizione di una o piu volte la regex precedente; * indica una ripetizione di zero o piu volte    
+
+------------------------------
+
+# Cerca tutti i processi che hanno un file descriptor (FD) aperto dentro una cartella
+
+    lsof +D /PERCORSO/ASSOLUTO # +D fa una ricerca ricorsiva anche per le sottocartelle
+    # -t puo' essere usato come argomento per riportare solo i PID dei processi senza duplicati (utile quando si vuole passare il PID come argomento ad un altro programma)
+    # es. ps -fp $(lsof -f +D /PERCORSO/)
+
+------------------------------
+
+# Privelge escalation tramite docker
+#
+# Poiche il daemon docker gira come root chiunque ha accesso al socket di docker e' di fatto root sull'host
+
+# Controllare chi appartiene al gruppo docker:
+    getent group docker # Verificare che non ci siano utenti non previsti
+
+# Aggiunger un utente al gruppo docker:
+    usermod -aG docker NOME_UTENTE
+    # il cambiamento non e' attivo nelle sessioni aperte (logout/login o newgrp docker)
+
+# Verificare che il socket docker non sia esposto /var/run/docker.sock
+    ls -l /var/run/docker.sock # mi aspetto: srw-rw----. 1 root docker
+
+------------------------------
+
+# Verificare non ci sia un file all'interno della home di un utente ma scrivibile da tutti
+    find /home/NOME_UTENTE -type f -perm -o+w # permesos di scrittura valido per others
+
+------------------------------
+
+# Verificare non ci sia una ***cartella*** di un utente scrivibile da tutti
+    find /home/NOME_UTENTE -type d -perm -o+w # permesos di scrittura valido per others
+
+------------------------------
+
+# Creare un utente con la password che scade ogni giorno
+    useradd -m NOME_UTENTE
+    passwd NOME_UTENTE
+    chage -M 1 NOME_UTENTE # ATTENZIONE chage non cha**n**ge
+
+# In un solo comando invece
+    useradd -m -f 0 NOME_UTENTE
+
+# Per farla cambiare al primo login (es. si da un account a qualcuno su una macchina e si vuole garantire che la persona cambi la password di default) dopo la prima volta non scadra' piu'
+    chage -d 0 NOME_UTENTE
+
+------------------------------
+
+# Imposta Iptables affinche' sia permesso l'accesso alla macchina solo attraverso ssh
+    # traffico di loopback permesso:
+    iptables -A INPUT -i lo -j ACCEPT
+    # ATTENZIONE!! vedere se richiesto dall'esercizio connessioni già stabilite e correlate
+    iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    # permetti ssh in ingresso
+    iptables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT
+    # blocca tutto il resto per ingresso
+    iptables -P INPUT DROP
+
+------------------------------
+
+# Imposta Iptables affinche sia permesso l'accesso alla macchine solo vai SSH (TCP port 22) dall'IP 1.2.3.4 e ad un webserver da qualunque IP (TCP port 80 e 443)
+    # loopback enabled:
+    iptables -A INPUT -i lo -j ACCEPT
+    # ATTENZIONE!! vedere se richiesto dall'esercizio connessioni già stabilite e correlate
+    iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    # SSH solo dall'IP specificato:
+    iptables -A INPUT -p tcp -s 1.2.3.4 --dport 22 -m conntrack --ctstate NEW -j ACCEPT
+    # Webserver (HTTP e HTTPS) da qualunque Iptables
+    iptables -A INPUT -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -j ACCPET
+    # blocca tutto il resto
+    iptable -P INPUT DROP
+
+------------------------------
+
+# Imposta iptables per bloccare il traffico internet sulla macchina (gli utenti non possono navigare) ma sia funzionante il webserver (TCP port 80 e 443)
+
+# Ingesso al webserver:
+    iptables -A INPUT -i lo -j ACCEPT
+    # ATTENZIONE!!: Connessioni gia' stabilite (vedi se esercizio lo richiede veramente)
+    iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    iptables -A INPUT -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -j ACCEPT
+    iptables -P INPUT DROP
+
+# Traffico in uscita
+    iptables -A OUTPUT -o lo -j ACCEPT
+    # ATTENZIONE!!: Connessioni gia' stabilite (vedi se esercizio lo richiede veramente)
+    iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    iptables -P OUTPUT DROP
+
+------------------------------
+
+# Imposta Iptables affinchè sia permesso l'accesso alla macchina solo via SSH (TCP port 22) e ad un webserver (TCP port 80 e 443)
+
+    iptables -A INPUT -i lo -j ACCEPT
+    
+    # ATTENZIONE!!: Connessioni gia' stabilite (vedi se esercizio lo richiede veramente)
+    iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+    iptables -A INPUT -p tcp -m multiport --dports 22,80,443 -m conntrack --ctstate NEW -j ACCEPT
+    iptables -A INPUT DROP
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
