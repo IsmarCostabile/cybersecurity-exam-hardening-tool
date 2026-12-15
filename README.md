@@ -17,6 +17,10 @@ webshell PHP ed exploit di vulnerabilità basate sul tempo (*timing attack*).
 
 | File | Descrizione |
 |------|-------------|
+| [`comandi_utili.sh`](./comandi_utili.sh) | Cheat-sheet di comandi per l'hardening (sudo, SUID/SGID, PAM, GRUB, iptables, docker, permessi…). |
+| [`hardening_sistema.sh`](./hardening_sistema.sh) | Hardening di sistema: SSH (`sshd_config`), servizi e porte in ascolto, utenti e audit degli accessi. |
+| [`trasferimento_file.sh`](./trasferimento_file.sh) | Copiare file da/verso la macchina via `scp`, verifica integrità e chiavi SSH. |
+| [`systemd_netcat_shell.md`](./systemd_netcat_shell.md) | Guida alla bind shell con systemd + netcat (esercizio di laboratorio) e relativo hardening. |
 | [`php_shell_upload`](./php_shell_upload) | Webshell PHP minimale per l'esecuzione di comandi da remoto. |
 | [`richiesta_vulnerabilita_temporale`](./richiesta_vulnerabilita_temporale) | Script Python per l'estrazione di una flag sfruttando una vulnerabilità *timing-based*. |
 
