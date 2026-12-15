@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Cryptographic Methods</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#hash">Hash functions</a></li>
+<li><a href="#mac">MAC, HMAC, strong auth</a></li>
+<li><a href="#sym">Symmetric crypto</a></li>
+<li><a href="#modes">Integrity &amp; modes</a></li>
+<li><a href="#asym">Asymmetric crypto</a></li>
+<li><a href="#sig">Digital signatures</a></li>
+<li><a href="#birthday">Birthday attack</a></li>
+<li><a href="#rainbow">Brute force, rainbow, salt</a></li>
+<li><a href="#symattack">Attacks on symmetric</a></li>
+<li><a href="#prng">Random numbers</a></li>
+<li><a href="#notation">Notation recap</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 12 · Cryptographic techniques</div>
+<h1>Cryptographic methods: primitives, attacks &amp; random numbers</h1>
+<div class="src">Source: <code>090_cryptographicMethods.pdf</code> (42 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+<ul>
+<li><strong>Hashes</strong> (one-way, collision-resistant) are used for password storage, digests and <strong>MACs</strong> (HMAC). A MAC gives integrity + origin, but <strong>no non-repudiation</strong>.</li>
+<li><strong>Symmetric</strong> crypto (AES, ChaCha20) is fast but has a key distribution problem. Encryption ≠ integrity (XOR stream malleability) unless it's <strong>authenticated encryption</strong> (GCM). Use chaining modes, not ECB.</li>
+<li><strong>Asymmetric</strong> crypto (RSA, DH, ECC) is slow. It signs <em>hashes</em> (authenticity + integrity + <strong>non-repudiation</strong>) and encrypts <em>keys</em>.</li>
+<li>Attacks: the <strong>birthday attack</strong> finds collisions in ~1.2√N tries; <strong>rainbow tables</strong> trade time for space when inverting hashes; <strong>salting</strong> defeats both precomputation approaches.</li>
+<li>Keys wear out, so roll them over. <strong>PRNGs</strong> need a good seed and must be <em>cryptographic</em> (unpredictable). True RNGs are slow and only for seeds.</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="hash">Cryptographic hash functions</h2>
+<p data-seg="3" data-seg-kind="prose">Also called <em>message digests</em> or <em>one-way transformations</em>. h(m) looks random and has a <strong>constant length</strong>.</p>
+<div class="box def" data-seg="4" data-seg-kind="box"><b>Properties</b>
+<ul>
+<li><strong>Efficient</strong>: computing h(m) takes time linear in |m|.</li>
+<li><strong>Pre-image resistance</strong> (one-way): given H, it's hard to find m with h(m) = H.</li>
+<li><strong>Weak collision resistance</strong> (second pre-image resistance): given h <em>and m</em>, it's hard to find m′ ≠ m with h(m′) = h(m).</li>
+<li><strong>Strong collision resistance</strong>: given h, it's hard to find <em>any</em> pair m ≠ m′ with h(m) = h(m′).</li>
+</ul>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Algorithm</th><th>Output</th><th>Status</th></tr></thead>
+<tbody>
+<tr data-seg="5" data-seg-kind="table"><td>MD2, MD4, MD5 (Rivest)</td><td>128 bit</td><td><strong>Broken</strong> (collisions found)</td></tr>
+<tr data-seg="6" data-seg-kind="table"><td>RIPEMD-160</td><td>160 bit</td><td>OK</td></tr>
+<tr data-seg="7" data-seg-kind="table"><td>SHA-1</td><td>160 bit</td><td>Vulnerable (collisions found), though OK for many applications</td></tr>
+<tr data-seg="8" data-seg-kind="table"><td>SHA-2</td><td>224–512 bit (6 variants)</td><td>OK</td></tr>
+<tr data-seg="9" data-seg-kind="table"><td>SHA-3</td><td>224–512 bit</td><td>OK</td></tr>
+<tr data-seg="10" data-seg-kind="table"><td>BLAKE3</td><td>unlimited</td><td>OK</td></tr>
+</tbody></table></div>
+<h3 data-seg="11" data-seg-kind="heading">Applications</h3>
+<ul>
+<li data-seg="12" data-seg-kind="list"><strong>Password hashing</strong>: store h(p) instead of p. Knowing the DB still allows offline attacks, which are far more effective than online ones (see <a href="13_system_security.html#online">system security</a>).</li>
+<li data-seg="13" data-seg-kind="list"><strong>Message digest</strong>: a short fixed-length identifier of a message. Uses: efficient digital signatures; file integrity checks in <strong>HIDS</strong>; verifying downloads; efficient file sync (Dropbox); P2P networks (files identified by hash).</li>
+</ul>
+<h2 data-seg="14" data-seg-kind="heading" id="mac">MAC, HMAC, strong authentication</h2>
+<p data-seg="15" data-seg-kind="prose">A <strong>MAC</strong> (Message Authentication Code, also MIC, Message Integrity Code) is attached to a message to ensure <strong>integrity of the message and of its origin</strong>. It's a "signature without non-repudiation".</p>
+<p data-seg="16" data-seg-kind="prose">With a hash and a <strong>shared secret s</strong> between Alice and Bob: <strong>MAC(m) = h(m | s)</strong>. Alice sends m and h(m|s); Bob recomputes h(m|s) and compares.</p>
+<p data-seg="17" data-seg-kind="prose"><strong>HMAC(key, m)</strong> is the standard way to build a MAC from any hash: <code>h((key ⊕ opad) | h((key ⊕ ipad) | m))</code>, with ipad = 0x3636…, opad = 0x5c5c…. The output length depends on the hash. <strong>HMAC is provably as secure as the underlying hash.</strong> (Naive constructions like h(s|m) suffer from length-extension attacks with MD5/SHA-1/SHA-2, which is why HMAC exists.)</p>
+<p data-seg="18" data-seg-kind="prose"><strong>Strong authentication</strong>: the prover shows they know a secret k <strong>without revealing it</strong>. Bob picks a random <strong>challenge</strong> m, Alice returns MAC(k, m), and Bob checks it against his own computation.</p>
+<h2 data-seg="19" data-seg-kind="heading" id="sym">Symmetric cryptography</h2>
+<ul>
+<li data-seg="20" data-seg-kind="list">One key K, a <strong>shared secret</strong> among the users of the channel. K{m} is the encryption of plaintext m into ciphertext. The same K decrypts.</li>
+<li data-seg="21" data-seg-kind="list">K{m} is about as long as m and <strong>looks random</strong>: each bit is 1 with probability ½, independently of the others. That means maximum information and no redundancy, so <strong>ciphertext is incompressible</strong>.</li>
+</ul>
+<div class="tbl"><table>
+<thead><tr><th>Algorithm</th><th>Type</th><th>Notes</th></tr></thead>
+<tbody>
+<tr data-seg="22" data-seg-kind="table"><td>DES (1977)</td><td>block, 56-bit key</td><td><strong>Insecure</strong></td></tr>
+<tr data-seg="23" data-seg-kind="table"><td>IDEA (1991)</td><td>block, 128-bit</td><td>Patented, inefficient, "suspicious"</td></tr>
+<tr data-seg="24" data-seg-kind="table"><td>3DES</td><td>block, 2×56-bit</td><td>Triple DES (EDE), inefficient</td></tr>
+<tr data-seg="25" data-seg-kind="table"><td><strong>AES</strong> (2001, from Rijndael)</td><td>block, 128/192/256-bit</td><td>NIST standard</td></tr>
+<tr data-seg="26" data-seg-kind="table"><td>RC4</td><td><strong>stream</strong>, 1–256 bytes</td><td>Pseudo-random bit stream seeded by the key, XORed with m; very simple (10–15 lines)</td></tr>
+<tr data-seg="27" data-seg-kind="table"><td>Blowfish, RC5, Twofish, CAST-128</td><td>block</td><td></td></tr>
+<tr data-seg="28" data-seg-kind="table"><td><strong>ChaCha20-Poly1305</strong></td><td>stream + authentication</td><td>Used in TLS 1.3, HTTP/3</td></tr>
+</tbody></table></div>
+<h3 data-seg="29" data-seg-kind="heading">Applications</h3>
+<ul>
+<li data-seg="30" data-seg-kind="list"><strong>Confidential transmission on an untrusted channel</strong>. The key must travel over a secure channel, which is the <strong>key distribution problem</strong>.</li>
+<li data-seg="31" data-seg-kind="list"><strong>Confidential storage</strong> on untrusted media: encrypted filesystems.</li>
+<li data-seg="32" data-seg-kind="list"><strong>Strong authentication</strong>: Bob sends a random challenge and Alice encrypts it with the shared key.</li>
+</ul>
+<h2 data-seg="33" data-seg-kind="heading" id="modes">Integrity vs. confidentiality; modes of operation</h2>
+<div class="box warn"><b>Encryption does NOT guarantee integrity</b>
+<p data-seg="34" data-seg-kind="box">Stream ciphers XOR the plaintext with a random string R. Suppose the attacker doesn't know the key or R, but <strong>knows the plaintext</strong> is "no":</p>
+<pre data-seg="35" data-seg-kind="code"><code>E{no} = R ⊕ no
+E{no} ⊕ no ⊕ yes = R ⊕ yes = E{yes}</code></pre>
+<p data-seg="36" data-seg-kind="box">The attacker turns the encryption of "no" into the encryption of "yes" without the key. <strong>Never assume integrity from an encryption algorithm unless it explicitly provides it.</strong></p>
+</div>
+<p data-seg="37" data-seg-kind="prose">A block cipher encrypts one fixed-size block. To encrypt a stream:</p>
+<ul>
+<li data-seg="38" data-seg-kind="list"><strong>ECB</strong> (each block independently) has several drawbacks: identical plaintext blocks give identical ciphertext blocks, so patterns leak.</li>
+<li data-seg="39" data-seg-kind="list"><strong>CBC</strong> (Cipher Block Chaining): C<sub>i</sub> = E<sub>K</sub>(P<sub>i</sub> ⊕ C<sub>i−1</sub>), with an <strong>Initialization Vector</strong> as C<sub>0</sub>. Encryption is sequential, <strong>decryption can be parallelized</strong>.</li>
+<li data-seg="40" data-seg-kind="list"><strong>CFB, OFB, CTR</strong>: turn a block cipher into a <strong>stream cipher</strong>, using it as a generator of random bits to XOR with the plaintext.</li>
+<li data-seg="41" data-seg-kind="list"><strong>Authenticated encryption (AE)</strong>: provably secure w.r.t. integrity, in single or double pass, possibly with <em>Additional Data</em> (AEAD). Example: <strong>GCM</strong> (Galois/Counter Mode).</li>
+<li data-seg="42" data-seg-kind="list">Some modes self-generate the IV (<strong>SIV</strong>, Synthetic IV), and encrypted filesystems may use special-purpose modes.</li>
+</ul>
+<h2 data-seg="43" data-seg-kind="heading" id="asym">Asymmetric (public-key) cryptography</h2>
+<ul>
+<li data-seg="44" data-seg-kind="list"><strong>Two keys</strong>: a <strong>private</strong> one, never disclosed, and a <strong>public</strong> one known to all. The pair is typically associated with one subject. <strong>No key distribution problem</strong> (but see the binding problem below).</li>
+<li data-seg="45" data-seg-kind="list">What one key encrypts, <strong>only the other</strong> decrypts.</li>
+<li data-seg="46" data-seg-kind="list">The output is about as long as the input and looks random.</li>
+<li data-seg="47" data-seg-kind="list"><strong>Inefficient</strong> compared to symmetric crypto.</li>
+</ul>
+<h3 data-seg="48" data-seg-kind="heading">Encryption: {m}<sub>Alice</sub></h3>
+<p data-seg="49" data-seg-kind="prose">Bob encrypts m with <strong>Alice's public key</strong>, and only Alice can decrypt it with her private key. It's inefficient, so m can't be long. Applications:</p>
+<ul>
+<li data-seg="50" data-seg-kind="list">Confidential transmission, used mostly to <strong>distribute symmetric keys</strong> (hybrid encryption).</li>
+<li data-seg="51" data-seg-kind="list">Confidential storage: a file is encrypted with symmetric key K, and for each authorized user A, {K}<sub>A</sub> is stored with the file.</li>
+<li data-seg="52" data-seg-kind="list">The open issue is the <strong>binding between a public key and its subject</strong>, which certificates and PKI solve.</li>
+</ul>
+<div class="tbl"><table>
+<thead><tr><th>Algorithm</th><th>Use</th></tr></thead>
+<tbody>
+<tr data-seg="53" data-seg-kind="table"><td>Diffie–Hellman</td><td>Shared-secret exchange only</td></tr>
+<tr data-seg="54" data-seg-kind="table"><td>RSA</td><td>Encryption, signature, shared-secret exchange</td></tr>
+<tr data-seg="55" data-seg-kind="table"><td>ElGamal, DSA</td><td>Signature (derived from DH)</td></tr>
+<tr data-seg="56" data-seg-kind="table"><td>DSS (NIST, based on ElGamal)</td><td>Signature</td></tr>
+<tr data-seg="57" data-seg-kind="table"><td>ECDH (X25519), ECDSA, EdDSA/Ed25519</td><td>Elliptic-curve variants, very efficient</td></tr>
+</tbody></table></div>
+<h2 data-seg="58" data-seg-kind="heading" id="sig">Digital signatures</h2>
+<p data-seg="59" data-seg-kind="prose">[m]<sub>Alice</sub> denotes m transformed with <strong>Alice's private key</strong>. Anyone verifies it with her public key. Since asymmetric crypto is slow, you <strong>sign the hash</strong>:</p>
+<figure data-seg="60" data-seg-kind="figure">
+<svg aria-label="Hash-then-sign and verification" role="img" viewbox="0 0 720 200">
+<defs><marker id="a18" markerheight="7" markerwidth="7" orient="auto" refx="9" refy="5" viewbox="0 0 10 10"><path class="acc" d="M0,0 L10,5 L0,10 z"></path></marker></defs>
+<text font-weight="600" x="20" y="22">Alice (sign)</text>
+<rect class="box-s" height="36" rx="6" width="90" x="20" y="35"></rect><text text-anchor="middle" x="65" y="58">m</text>
+<rect class="box-d" height="36" rx="6" width="110" x="150" y="35"></rect><text text-anchor="middle" x="205" y="58">H = h(m)</text>
+<rect class="box-a" height="36" rx="6" width="150" x="300" y="35"></rect><text font-size="12" text-anchor="middle" x="375" y="52">[H] with Alice's</text><text font-size="12" text-anchor="middle" x="375" y="66">private key</text>
+<rect class="box-s" height="36" rx="6" width="200" x="490" y="35"></rect><text text-anchor="middle" x="590" y="58">send m | [H]<tspan baseline-shift="sub" font-size="10">Alice</tspan></text>
+<path class="line" d="M110 53 H148" marker-end="url(#a18)" stroke-width="2"></path>
+<path class="line" d="M260 53 H298" marker-end="url(#a18)" stroke-width="2"></path>
+<path class="line" d="M450 53 H488" marker-end="url(#a18)" stroke-width="2"></path>
+<text font-weight="600" x="20" y="112">Bob (verify)</text>
+<rect class="box-d" height="36" rx="6" width="200" x="20" y="125"></rect><text text-anchor="middle" x="120" y="148">m → h(m) = H′</text>
+<rect class="box-a" height="36" rx="6" width="240" x="260" y="125"></rect><text font-size="13" text-anchor="middle" x="380" y="148">[H] + Alice's public key → H</text>
+<rect class="box-t" height="36" rx="6" width="150" x="540" y="125"></rect><text text-anchor="middle" x="615" y="148">H = H′ ?</text>
+<path class="line" d="M220 143 Q 240 180 540 150" marker-end="url(#a18)" stroke-width="1.5"></path>
+<path class="line" d="M500 143 H538" marker-end="url(#a18)" stroke-width="2"></path>
+</svg>
+<figcaption>Hash-then-sign. Security relies on the strong collision resistance of h. m|[h(m)]<sub>Alice</sub> is often abbreviated [m]<sub>Alice</sub>.</figcaption>
+</figure>
+<h3 data-seg="61" data-seg-kind="heading">What a signature guarantees</h3>
+<ul>
+<li data-seg="62" data-seg-kind="list"><strong>Authenticity</strong> (origin integrity)</li>
+<li data-seg="63" data-seg-kind="list"><strong>Integrity</strong> of the message</li>
+<li data-seg="64" data-seg-kind="list"><strong>Non-repudiation</strong></li>
+</ul>
+<div class="box tip" data-seg="65" data-seg-kind="box"><b>MAC vs. signature: why only signatures give non-repudiation</b>
+With a shared-secret MAC, Bob can compute MAC(m) exactly as Alice can. Bob knows Alice wrote it, but he can't <em>prove it to anyone else</em>, because he could have forged it himself. With a digital signature, Bob <strong>can't</strong> create the signature, since he doesn't know Alice's private key.
+</div>
+<p data-seg="66" data-seg-kind="prose"><strong>Authentication</strong> with asymmetric crypto: Bob asks Alice to sign a challenge. Alice's public key must be <strong>unambiguously bound to Alice</strong> (certificates).</p>
+<h2 data-seg="67" data-seg-kind="heading" id="birthday">Birthday attacks on hashes</h2>
+<p data-seg="68" data-seg-kind="prose">The goal is to <strong>find a collision</strong>, which is an attack on digital signatures. The <strong>birthday paradox</strong>: the probability that at least two of N people share a birthday grows fast with N, passing ½ at just 23 people.</p>
+<p data-seg="69" data-seg-kind="prose">Map people to messages and birthdays to hash values (both roughly uniform):</p>
+<div class="box def" data-seg="70" data-seg-kind="box"><b>Result</b>
+With a hash codomain of size N, trying about <strong>1.2 √N</strong> messages gives probability ½ of finding m<sub>1</sub> ≠ m<sub>2</sub> with h(m<sub>1</sub>) = h(m<sub>2</sub>). For an n-bit hash, N = 2<sup>n</sup>, so the effort is about 2<sup>n/2</sup>, and a 128-bit hash offers only about 64-bit collision security.
+</div>
+<p data-seg="71" data-seg-kind="prose">The simple version stores all (m, h) pairs (memory-hungry; a hash table makes it fast). There are also O(1)-memory approaches based on cycle-finding in implicitly defined graphs.</p>
+<h3 data-seg="72" data-seg-kind="heading">Birthday attack on signatures</h3>
+<p data-seg="73" data-seg-kind="prose">You want two messages with <strong>opposite meanings and the same hash</strong>. Build a large family of variants of each text (at least 1.2√N) by combining alternatives:</p>
+<pre data-seg="74" data-seg-kind="code"><code>{Egr.|Spett.} direttore, la ringrazio {del suo interessamento|della sua proposta}.
+Relativamente {a questa|ad essa} {ho|abbiamo} {deciso|preso la decisione} di non
+{acquistare|comprare} le {azioni|quote azionarie} {della|relative alla} securebank.com.
+{Distinti saluti|cordiali saluti|cordialità}</code></pre>
+<p data-seg="75" data-seg-kind="prose">With about 1.2√N variants of each meaning, the probability of a cross-collision (one of each with the same hash) is about 0.25, actually a bit higher (≈0.3) because several colliding pairs may exist. Get the victim to sign the harmless one, then present the other with the same signature.</p>
+<h2 data-seg="76" data-seg-kind="heading" id="rainbow">Brute force, rainbow tables, salting</h2>
+<p data-seg="77" data-seg-kind="prose">Brute force tries to <strong>invert</strong> the hash, typically for short messages such as passwords.</p>
+<div class="tbl"><table>
+<thead><tr><th>Approach</th><th>Time</th><th>Space</th></tr></thead>
+<tbody>
+<tr data-seg="78" data-seg-kind="table"><td>Online (compute and check)</td><td>O(n)</td><td>O(1)</td></tr>
+<tr data-seg="79" data-seg-kind="table"><td>Precomputed DB of all (p, h(p)), indexed by h(p)</td><td>O(log n)</td><td>O(n)</td></tr>
+<tr data-seg="80" data-seg-kind="table"><td><strong>Rainbow tables</strong></td><td>O(k log n)</td><td>O(n/k)</td></tr>
+</tbody></table></div>
+<h3 data-seg="81" data-seg-kind="heading">Rainbow tables: a time–space trade-off</h3>
+<ul>
+<li data-seg="82" data-seg-kind="list">A <strong>reduction function</strong> r: hashes → passwords (an arbitrary map from hash space to password space). It is <em>not</em> the inverse of h.</li>
+<li data-seg="83" data-seg-kind="list"><strong>Chain</strong>: p<sub>1</sub> → h<sub>1</sub>=h(p<sub>1</sub>) → p<sub>2</sub>=r(h<sub>1</sub>) → h<sub>2</sub>=h(p<sub>2</sub>) → … → h<sub>n</sub>. Only <strong>(p<sub>1</sub>, h<sub>n</sub>)</strong> is stored, which represents n passwords implicitly.</li>
+<li data-seg="84" data-seg-kind="list"><strong>Query</strong> for hash g<sub>1</sub>: if g<sub>1</sub> is among the stored h<sub>n</sub>, the password is p<sub>n</sub>, recomputed from p<sub>1</sub>. Otherwise compute g<sub>2</sub> = h(r(g<sub>1</sub>)) and look it up (if found, the password is second-to-last in that chain), then g<sub>3</sub>, and so on.</li>
+<li data-seg="85" data-seg-kind="list">Compared to a full DB: <strong>space divided by n, time multiplied by n</strong>. Randomly generated tables have a high probability (&gt;0.9) of containing a given password.</li>
+</ul>
+<h3 data-seg="86" data-seg-kind="heading">Salting</h3>
+<div class="box def" data-seg="87" data-seg-kind="box"><b>Salt</b>
+<p>Don't store h(p); store <strong>⟨s, h(p, s)⟩</strong>, where s is a random string (the salt) concatenated with p.</p>
+<p>(p, s) lives in a much larger space than p, so h(p, s) is much harder to invert <strong>regardless of the attack</strong> (rainbow, precomputed DB). A precomputed table would have to be built for every possible salt.</p>
+</div>
+<h2 data-seg="88" data-seg-kind="heading" id="symattack">Attacks on symmetric crypto and key lifetime</h2>
+<p data-seg="89" data-seg-kind="prose">In increasing order of attacker capability:</p>
+<ol>
+<li data-seg="90" data-seg-kind="list"><strong>Ciphertext only</strong>: the most obvious and usually unavoidable attack, which algorithms <em>must</em> resist. The attacker must recognize success, so they need to know the plaintext structure (English, HTTP…).</li>
+<li data-seg="91" data-seg-kind="list"><strong>Known plaintext</strong>: the attacker has some ⟨ciphertext, plaintext⟩ pairs.</li>
+<li data-seg="92" data-seg-kind="list"><strong>Chosen plaintext</strong>: like known plaintext, but the attacker chooses the plaintext. Protocols should avoid making this possible.</li>
+</ol>
+<h3 data-seg="93" data-seg-kind="heading">Key length, message length, rollover</h3>
+<ul>
+<li data-seg="94" data-seg-kind="list">Attacks are easier the longer m is relative to K. The best key is <strong>as long as m</strong>: the <strong>one-time pad</strong>. An "infinite" key can be generated pseudo-randomly (stream ciphers such as RC4), and the problem becomes generating <em>good</em> pseudo-random numbers.</li>
+<li data-seg="95" data-seg-kind="list"><strong>Keys wear out</strong> with use and time: many ciphertexts make cryptanalysis easier, and over time the probability grows that the key was leaked or discovered.</li>
+<li data-seg="96" data-seg-kind="list">So <strong>change keys periodically</strong> (<strong>key rollover</strong>), using random generation.</li>
+</ul>
+<h2 data-seg="97" data-seg-kind="heading" id="prng">Pseudo-random number generators (PRNG)</h2>
+<p data-seg="98" data-seg-kind="prose">RNGs are fundamental for secure crypto, e.g. key generation.</p>
+<ul>
+<li data-seg="99" data-seg-kind="list">A PRNG is a <strong>deterministic finite-state automaton</strong>: each step publishes part of the state. It has finitely many states, so it's <strong>periodic</strong> (the period must be long, which is easy). Its evolution is determined by the initial state, the <strong>seed</strong>.</li>
+<li data-seg="100" data-seg-kind="list">Scheme: seed → f<sub>0</sub> → internal state, which updates via f<sub>1</sub> and outputs via f<sub>2</sub>.</li>
+</ul>
+<h3 data-seg="101" data-seg-kind="heading">Security problems</h3>
+<ol>
+<li data-seg="102" data-seg-kind="list"><strong>Bad PRNG</strong>: e.g. a non-cryptographic one.</li>
+<li data-seg="103" data-seg-kind="list"><strong>Bad use of a good PRNG</strong>: e.g. a bad seed.</li>
+</ol>
+<p data-seg="104" data-seg-kind="prose">The typical attack goal is to <strong>predict the next random number</strong>. Some random numbers are <em>published</em> (authentication challenges), others must stay <em>secret</em> (keys). Information about the seed or published outputs may reveal the internal state and so the next outputs. Recall the predictable DNS IDs in the <a href="09_vuln_network.html#kaminsky">Kaminsky attack</a>.</p>
+<h3 data-seg="105" data-seg-kind="heading">Seed errors</h3>
+<ul>
+<li data-seg="106" data-seg-kind="list">The seed was <strong>published</strong> (used in another context).</li>
+<li data-seg="107" data-seg-kind="list">The seed comes from a <strong>public source</strong> (the real-time clock).</li>
+<li data-seg="108" data-seg-kind="list">The <strong>seed space is too small</strong> (16 bits, or uptime with one-second granularity).</li>
+<li data-seg="109" data-seg-kind="list">The source isn't random enough, e.g. uptime: <code>nmap</code> can often estimate a remote host's uptime!</li>
+</ul>
+<h3 data-seg="110" data-seg-kind="heading">True random numbers</h3>
+<ul>
+<li data-seg="111" data-seg-kind="list">Needed for good seeds: keystroke timing, mouse movements, process scheduling events…</li>
+<li data-seg="112" data-seg-kind="list">Crypto libraries provide them (e.g. <code>/dev/random</code>), but generation is <strong>very slow</strong> with unpredictable latency, and it <strong>blocks</strong> until enough entropy is collected. <strong>They can't replace PRNGs!</strong></li>
+<li data-seg="113" data-seg-kind="list"><strong>Hardware</strong> generators based on thermal noise (e.g. in a TPM) are not expensive, but not always present.</li>
+</ul>
+<h3 data-seg="114" data-seg-kind="heading">Cryptographic PRNGs</h3>
+<p data-seg="115" data-seg-kind="prose">A good seed isn't enough. Crypto needs <strong>unpredictability of the next number given the previous ones</strong>. Other applications only need, say, a uniform distribution, and <strong>standard libraries</strong> (<code>rand()</code>, Python's <code>random</code>) <strong>don't meet the unpredictability requirement</strong>: they aim at efficiency and uniformity.</p>
+<p data-seg="116" data-seg-kind="prose">A simple cryptographic PRNG uses <strong>cryptographic hash functions</strong> as f<sub>0</sub>, f<sub>1</sub>, f<sub>2</sub>. It's unpredictable because the output function h<sub>2</sub> is <strong>one-way</strong>, so the state can't be recovered from the outputs.</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Suited for crypto</th><th>Usability</th><th>Blocking</th><th>Speed depends on</th></tr></thead>
+<tbody>
+<tr data-seg="117" data-seg-kind="table"><td>Scientific PRNG</td><td>NO</td><td>easy</td><td>no</td><td>CPU</td></tr>
+<tr data-seg="118" data-seg-kind="table"><td>Cryptographic PRNG</td><td>yes</td><td>easy</td><td>no</td><td>CPU</td></tr>
+<tr data-seg="119" data-seg-kind="table"><td>True RNG (software)</td><td>yes (seeds only)</td><td>needs an entropy source</td><td>yes (long)</td><td>entropy source</td></tr>
+<tr data-seg="120" data-seg-kind="table"><td>True hardware RNG (TPM)</td><td>yes (mostly seeds)</td><td>needs specific hardware</td><td>yes (short)</td><td>hardware, usually slower than CPU</td></tr>
+</tbody></table></div>
+<h2 data-seg="121" data-seg-kind="heading" id="notation">Notation recap</h2>
+<div class="tbl"><table>
+<thead><tr><th>Notation</th><th>Meaning</th><th>Provides</th></tr></thead>
+<tbody>
+<tr data-seg="122" data-seg-kind="table"><td>h(m)</td><td>Hash of m</td><td>Digest; integrity only if the hash is protected</td></tr>
+<tr data-seg="123" data-seg-kind="table"><td>h(m|s), HMAC(k,m)</td><td>MAC with a shared secret</td><td>Integrity + origin authentication (no non-repudiation)</td></tr>
+<tr data-seg="124" data-seg-kind="table"><td>K{m}</td><td>Symmetric encryption with key K</td><td>Confidentiality</td></tr>
+<tr data-seg="125" data-seg-kind="table"><td>{m}<sub>Alice</sub></td><td>Encrypted with Alice's <strong>public</strong> key</td><td>Confidentiality (only Alice reads)</td></tr>
+<tr data-seg="126" data-seg-kind="table"><td>[m]<sub>Alice</sub></td><td>Signed with Alice's <strong>private</strong> key</td><td>Authenticity + integrity + non-repudiation</td></tr>
+</tbody></table></div>
+<h2 data-seg="127" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="128" data-seg-kind="quiz-q">Weak vs strong collision resistance?</summary><div data-seg="129" data-seg-kind="quiz-a">Weak (second pre-image): given m, hard to find m′≠m with the same hash. Strong: hard to find any colliding pair. Strong implies weak.</div></details>
+<details><summary data-seg="130" data-seg-kind="quiz-q">Why doesn't a MAC give non-repudiation?</summary><div data-seg="131" data-seg-kind="quiz-a">Both parties share the key, so the verifier could have generated the MAC; it can't prove authorship to a third party.</div></details>
+<details><summary data-seg="132" data-seg-kind="quiz-q">Show why a stream cipher lacks integrity.</summary><div data-seg="133" data-seg-kind="quiz-a">E{no} = R⊕no. XOR with no⊕yes gives R⊕yes = E{yes}: the ciphertext is modified meaningfully without the key.</div></details>
+<details><summary data-seg="134" data-seg-kind="quiz-q">What's wrong with ECB?</summary><div data-seg="135" data-seg-kind="quiz-a">Identical plaintext blocks give identical ciphertext blocks, leaking patterns. Use CBC (with an IV), CTR, or AEAD modes like GCM.</div></details>
+<details><summary data-seg="136" data-seg-kind="quiz-q">Why sign h(m) instead of m?</summary><div data-seg="137" data-seg-kind="quiz-a">Asymmetric crypto is slow and limited in input size. Signing the hash is efficient, and its security relies on h's strong collision resistance.</div></details>
+<details><summary data-seg="138" data-seg-kind="quiz-q">How many hashes for a 50% birthday collision on a 128-bit hash?</summary><div data-seg="139" data-seg-kind="quiz-a">About 1.2·√(2<sup>128</sup>) = 1.2·2<sup>64</sup>.</div></details>
+<details><summary data-seg="140" data-seg-kind="quiz-q">How does a rainbow table trade space for time?</summary><div data-seg="141" data-seg-kind="quiz-a">It stores only (start, end) of chains of length n built by alternating h and a reduction function: space ÷ n, lookup time × n.</div></details>
+<details><summary data-seg="142" data-seg-kind="quiz-q">Why does salting defeat rainbow tables?</summary><div data-seg="143" data-seg-kind="quiz-a">The hash covers (p, s) with a random per-user s, so a precomputed table would be needed for every salt value; identical passwords also get different hashes.</div></details>
+<details><summary data-seg="144" data-seg-kind="quiz-q">Order the symmetric attack models by attacker power.</summary><div data-seg="145" data-seg-kind="quiz-a">Ciphertext-only &lt; known-plaintext &lt; chosen-plaintext.</div></details>
+<details><summary data-seg="146" data-seg-kind="quiz-q">Why rotate keys?</summary><div data-seg="147" data-seg-kind="quiz-a">Keys wear out: more ciphertext helps cryptanalysis, and over time the chance of leakage or discovery grows.</div></details>
+<details><summary data-seg="148" data-seg-kind="quiz-q">Why can't you use rand() for keys? Why not /dev/random for everything?</summary><div data-seg="149" data-seg-kind="quiz-a">rand() is predictable (non-cryptographic). True RNGs are slow and blocking, so use them only for seeds and use a cryptographic PRNG for bulk output.</div></details>
+<details><summary data-seg="150" data-seg-kind="quiz-q">Name three seed mistakes.</summary><div data-seg="151" data-seg-kind="quiz-a">A published seed, a public source (clock), too small a space (16 bits, uptime in seconds), a non-random source.</div></details>
+</div>
+<div class="pager"><a href="17_proxy_nids_l2.html"><small>← Previous</small>Proxies, NIDS, L1/L2</a><a href="19_crypto_protocols.html"><small>Next →</small>Authentication &amp; key-exchange protocols</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/18_crypto.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

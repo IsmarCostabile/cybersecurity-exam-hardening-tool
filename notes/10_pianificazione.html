@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Security Planning</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#plan">The security plan</a></li>
+<li><a href="#pdca">PDCA cycle</a></li>
+<li><a href="#contents">Contents of a plan</a></li>
+<li><a href="#policy">Perimeter, policy, inventory</a></li>
+<li><a href="#risk">Risk analysis</a></li>
+<li><a href="#treat">Risk treatment</a></li>
+<li><a href="#qual">Quantitative vs qualitative</a></li>
+<li><a href="#counter">Countermeasures &amp; example</a></li>
+<li><a href="#roadmap">Roadmap, responsibility, review</a></li>
+<li><a href="#ir">Incident response, BCP/DR</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 05 · Management</div>
+<h1>Security planning &amp; risk analysis</h1>
+<div class="src">Source: <code>057_pianificazione.pdf</code> (35 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+A <strong>security plan</strong> documents how an organization handles security. Its contents: perimeter, policy, current state (asset inventory + <strong>risk analysis</strong>), constraints, countermeasures, roadmap, responsibilities, review plan, incident response and BCP/DR.
+<ul>
+<li><strong>Risk</strong> = <strong>frequency × impact</strong> (<em>P = f · I</em>, expected annual loss).</li>
+<li>Risks are <strong>accepted</strong>, <strong>mitigated</strong> (on frequency or on impact), <strong>transferred</strong> (insurance), or <strong>avoided</strong>.</li>
+<li>A risk above the <strong>maximum sustainable impact</strong> can't just be accepted, even at low frequency. <strong>Catastrophes</strong> call for disaster recovery and business continuity.</li>
+<li>Choose countermeasures by <strong>total cost</strong> (TCO) and <strong>residual risk</strong>.</li>
+<li>Avoid <strong>conflicts of interest</strong> between drafting, implementing and reviewing the plan.</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="plan">The security plan</h2>
+<p data-seg="3" data-seg-kind="prose">It's a document describing <strong>how the organization deals with its security problems</strong>. It contains the plan in the strict sense (what will be done and when, the <em class="it">piano di rientro</em>), plus information about the whole planning process.</p>
+<div class="tbl"><table>
+<thead><tr><th>Why plan?</th><th>Why document?</th></tr></thead>
+<tbody><tr data-seg="4" data-seg-kind="table">
+<td><ul><li>Know <strong>who does what, when</strong></li><li>Prepare <strong>financial plans</strong> (allocate funds)</li><li><strong>Rationalize</strong> interventions: good results at limited cost</li></ul></td>
+<td><ul><li><strong>Share</strong> goals and processes (briefly with management, in full within the security team)</li><li><strong>Capitalize</strong> the work, which becomes an asset</li><li><strong>Trace decisions</strong> (where and why), useful for review</li><li><strong>Verify goals</strong>: you can't assess the effectiveness of actions you didn't record</li></ul></td>
+</tr></tbody></table></div>
+<h2 data-seg="5" data-seg-kind="heading" id="pdca">(Observe)–Plan–Do–Check/Study–Act</h2>
+<p data-seg="6" data-seg-kind="prose">A general cyclic approach to planning and action, not specific to security:</p>
+<ol>
+<li data-seg="7" data-seg-kind="list"><strong>(Observe)</strong> the current condition</li>
+<li data-seg="8" data-seg-kind="list"><strong>Plan</strong>: set goals and strategies</li>
+<li data-seg="9" data-seg-kind="list"><strong>Do</strong>: implement the plan <em>on a small scale</em></li>
+<li data-seg="10" data-seg-kind="list"><strong>Check/Study</strong>: verify the results</li>
+<li data-seg="11" data-seg-kind="list"><strong>Act</strong>: roll out the successful parts at large scale, and start again</li>
+</ol>
+<h2 data-seg="12" data-seg-kind="heading" id="contents">Typical contents of a security plan</h2>
+<ol>
+<li data-seg="13" data-seg-kind="list"><strong>(Perimeter)</strong></li>
+<li data-seg="14" data-seg-kind="list"><strong>Policy</strong></li>
+<li data-seg="15" data-seg-kind="list"><strong>Current state</strong>: asset inventory and <strong>risk analysis</strong></li>
+<li data-seg="16" data-seg-kind="list"><strong>Constraints</strong></li>
+<li data-seg="17" data-seg-kind="list"><strong>Countermeasures</strong></li>
+<li data-seg="18" data-seg-kind="list"><strong>Roadmap</strong> (<em class="it">piano di rientro</em>): how countermeasures are applied to move from the current situation to the optimal one</li>
+<li data-seg="19" data-seg-kind="list"><strong>Responsibilities</strong> for applying the plan</li>
+<li data-seg="20" data-seg-kind="list"><strong>Review plan</strong> for the security plan itself</li>
+<li data-seg="21" data-seg-kind="list"><strong>Incident response, business continuity, disaster recovery</strong> plans</li>
+</ol>
+<h2 data-seg="22" data-seg-kind="heading" id="policy">Perimeter, policy, inventory, constraints</h2>
+<h3 data-seg="23" data-seg-kind="heading">Perimeter</h3>
+<p data-seg="24" data-seg-kind="prose">What the security is being planned <em>for</em>: a system, a network, a service, a department, a category of data… It may be obvious from the title ("security planning for personal data") or described in its own section.</p>
+<h3 data-seg="25" data-seg-kind="heading">Policy</h3>
+<p data-seg="26" data-seg-kind="prose">The organization's <strong>criterion for security</strong>. It is negotiated with management and is typically a high-level document. It's one of the most critical parts, because it is read by managers and decision makers. It should describe:</p>
+<ul>
+<li data-seg="27" data-seg-kind="list"><strong>High-level goals</strong> and priorities: critical business areas, applicable laws. The typical minimal policy is <strong>compliance</strong> (GDPR, NIS, the national cybersecurity perimeter).</li>
+<li data-seg="28" data-seg-kind="list"><strong>Responsibility</strong> for managing the planning (a group, managers…).</li>
+<li data-seg="29" data-seg-kind="list"><strong>Commitment</strong>: operational and/or financial resources.</li>
+</ul>
+<p data-seg="30" data-seg-kind="prose">From the policy onward you must find a compromise between <strong>effectiveness, cost, user inconvenience</strong>, and between <strong>strict controls vs. deterrence and recovery</strong>.</p>
+<p data-seg="31" data-seg-kind="prose">(Note: here "policy" has the <em>broader</em> meaning mentioned in the <a href="01_terminologia.html#policy">terminology lecture</a>.)</p>
+<h3 data-seg="32" data-seg-kind="heading">Current state: inventory</h3>
+<p data-seg="33" data-seg-kind="prose">An inventory of security-relevant resources (<strong>assets</strong>): <strong>data, users, equipment, services, existing countermeasures</strong>, with their <strong>criticality</strong> and the <strong>relationships</strong> between them.</p>
+<h3 data-seg="34" data-seg-kind="heading">Constraints</h3>
+<p data-seg="35" data-seg-kind="prose">Generic requirements that <em>all</em> countermeasures must satisfy. Examples: "every operator accessing personal data must be authenticated", "all devices from vendor XYZ", "all devices CC-certified at least EAL3", "no fingerprint readers".</p>
+<h2 data-seg="36" data-seg-kind="heading" id="risk">Risk analysis</h2>
+<p data-seg="37" data-seg-kind="prose">The goal is a <strong>list of current risks ordered by decreasing importance</strong>, each described in words and with an evaluation that is either <strong>absolute</strong> (e.g. expected loss in €/year) or <strong>relative</strong> (ranking on an abstract scale). It's the key input to countermeasure design, a <strong>milestone</strong>, and the input to <strong>decision making</strong>.</p>
+<h3 data-seg="38" data-seg-kind="heading">Terminology</h3>
+<ul>
+<li data-seg="39" data-seg-kind="list">When a threat materializes (attack, virus, fault…) it's an <strong>adverse event</strong> or <strong>incident</strong>.</li>
+<li data-seg="40" data-seg-kind="list"><strong>Risk</strong>: an estimate of how important a possible adverse event (a threat) is to the organization.</li>
+<li data-seg="41" data-seg-kind="list">Its elements:
+    <ul>
+<li><strong>Impact</strong>: the damage or economic loss of one incident</li>
+<li><strong>Frequency</strong>: the expected number of incidents per unit of time (e.g. per year)</li>
+<li><strong>Treatability</strong>: whether frequency or impact can be controlled</li>
+</ul>
+</li>
+</ul>
+<div class="box def" data-seg="42" data-seg-kind="box"><b>Quantitative risk</b>
+<p style="font-size:1.15em;text-align:center"><strong>P = f · I</strong></p>
+<p><em>Expected annual loss</em> = expected number of incidents per year × impact of a single incident.</p>
+</div>
+<h3 data-seg="43" data-seg-kind="heading">Acceptability: the impact–frequency plane</h3>
+<figure data-seg="44" data-seg-kind="figure">
+<svg aria-label="Impact-frequency plane with acceptability curve and treatments" role="img" viewbox="0 0 720 300">
+<defs><marker id="a10" markerheight="7" markerwidth="7" orient="auto" refx="9" refy="5" viewbox="0 0 10 10"><path class="acc" d="M0,0 L10,5 L0,10 z"></path></marker></defs>
+<path class="line" d="M60 20 V260 H690" stroke-width="1.5"></path>
+<text class="muted" font-size="12" text-anchor="middle" transform="rotate(-90 30 140)" x="30" y="140">frequency</text>
+<text class="muted" font-size="12" text-anchor="end" x="680" y="282">impact</text>
+<path d="M90 25 Q 140 200 620 240" fill="none" stroke="var(--accent)" stroke-width="2.5"></path>
+<text fill="var(--warn)" font-size="14" x="420" y="80">not acceptable</text>
+<text fill="var(--tip)" font-size="14" x="120" y="235">acceptable</text>
+<text class="muted" font-size="11" x="560" y="230">f · I = threshold</text>
+<path d="M520 20 V260" stroke="var(--warn)" stroke-dasharray="6 4" stroke-width="1.5"></path>
+<text fill="var(--warn)" font-size="11" x="525" y="35">max sustainable impact</text>
+<circle class="acc" cx="380" cy="110" r="6"></circle><text font-size="12" x="388" y="105">risk R</text>
+<path d="M380 116 V200" fill="none" marker-end="url(#a10)" stroke="var(--tip)" stroke-width="2"></path><text font-size="11" x="386" y="165">mitigate frequency</text>
+<path d="M374 110 H230" fill="none" marker-end="url(#a10)" stroke="var(--tip)" stroke-width="2"></path><text font-size="11" x="236" y="102">mitigate impact / transfer</text>
+<circle cx="600" cy="245" fill="var(--warn)" r="6"></circle><text font-size="11" text-anchor="end" x="595" y="275">catastrophe: rare but beyond sustainable</text>
+</svg>
+<figcaption>Below the curve the loss is acceptable. Treatments move a risk down (frequency) or left (impact). Anything right of the maximum sustainable impact is unacceptable regardless of frequency.</figcaption>
+</figure>
+<h2 data-seg="45" data-seg-kind="heading" id="treat">Risk treatment</h2>
+<div class="tbl"><table>
+<thead><tr><th>Treatment</th><th>How</th><th>Example</th></tr></thead>
+<tbody>
+<tr data-seg="46" data-seg-kind="table"><td><strong>Accept</strong></td><td>Do nothing if the risk is low enough</td><td>—</td></tr>
+<tr data-seg="47" data-seg-kind="table"><td><strong>Mitigate frequency</strong></td><td><strong>Proactive</strong> countermeasures (technological, procedural, organizational) that lower the probability</td><td>Firewall</td></tr>
+<tr data-seg="48" data-seg-kind="table"><td><strong>Mitigate impact</strong></td><td><strong>Reactive</strong> countermeasures that prepare for the incident</td><td>Backup</td></tr>
+<tr data-seg="49" data-seg-kind="table"><td><strong>Transfer</strong> (an impact-side treatment)</td><td>Shift the loss to another party</td><td>Insurance, mutual-aid consortia</td></tr>
+<tr data-seg="50" data-seg-kind="table"><td><strong>Avoid</strong></td><td>Don't undertake the risky activity</td><td>Outsource it, change business</td></tr>
+</tbody></table></div>
+<h3 data-seg="51" data-seg-kind="heading">Maximum sustainable impact and catastrophes</h3>
+<ul>
+<li data-seg="52" data-seg-kind="list">Often there's a <strong>maximum impact the organization can tolerate without failing</strong> (e.g. a bank losing account data). A risk with impact beyond it is unacceptable <em>even if very rare</em>, so impact must be mitigated or transferred.</li>
+<li data-seg="53" data-seg-kind="list"><strong>Catastrophes</strong>: very low frequency, very high impact (natural disasters), with impact beyond the sustainable level. Transferring may be hard or too expensive given the enormous impact, so you <strong>mitigate impact by preparing</strong>: <strong>disaster recovery</strong> and <strong>business continuity</strong>.</li>
+</ul>
+<h2 data-seg="54" data-seg-kind="heading" id="qual">Quantitative vs. qualitative evaluation</h2>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Quantitative</th><th>Qualitative</th></tr></thead>
+<tbody>
+<tr data-seg="55" data-seg-kind="table"><td>Metric</td><td>Money (expected loss)</td><td>Non-monetary: high/medium/low, or abstract numeric scales</td></tr>
+<tr data-seg="56" data-seg-kind="table"><td>Limits</td><td>Estimating f × I is often very hard. Some assets are hard to price (reputational damage), and frequency needs statistics that rare events don't have.</td><td>Good for <em>comparing</em> risks. The impact–frequency plane has only conceptual value.</td></tr>
+</tbody></table></div>
+<p data-seg="57" data-seg-kind="prose"><strong>Objectivity</strong>: ideally different people give the same qualitative evaluation, for homogeneity within a team, over time as staff change, and across organizations. Standards help, whether internal or available as products.</p>
+<h3 data-seg="58" data-seg-kind="heading">Output: the risk table</h3>
+<ul>
+<li data-seg="59" data-seg-kind="list">Columns: <strong>risk description</strong>, <strong>evaluation of the untreated risk</strong> (homogeneous metric), sorted by <strong>decreasing risk</strong>. Optional extras: department, owner, further analysis needed.</li>
+<li data-seg="60" data-seg-kind="list">It is later extended with <strong>countermeasures</strong> (possibly several alternatives), each with <strong>residual risk, cost, time</strong>.</li>
+<li data-seg="61" data-seg-kind="list">It is the input for <strong>countermeasure analysis and design</strong> (choosing among alternatives; the course's technical tools are the "primitives" for this) and for the <strong>roadmap</strong>, which sets the timing.</li>
+</ul>
+<h2 data-seg="62" data-seg-kind="heading" id="counter">Countermeasures and the car example</h2>
+<p data-seg="63" data-seg-kind="prose">Countermeasures are the output of a design phase. Big interventions may get separate planning, <strong>pilot projects</strong> (PDCA), their own risk analysis (a <strong>contingency plan</strong>), and their own development methodology.</p>
+<p data-seg="64" data-seg-kind="prose"><strong>Selection criteria</strong>:</p>
+<ul>
+<li data-seg="65" data-seg-kind="list"><strong>Cost</strong>, explicit or not: purchase, skills, consulting, management, maintenance, upgrades, productivity and usability impact. In short, the <strong>Total Cost of Ownership</strong>.</li>
+<li data-seg="66" data-seg-kind="list"><strong>Effectiveness</strong>, i.e. <strong>residual risk</strong>: how much does it reduce risk? Does it introduce new risks?</li>
+</ul>
+<h3 data-seg="67" data-seg-kind="heading">Worked example (slide 27)</h3>
+<p data-seg="68" data-seg-kind="prose">Asset: a car worth €20,000. Vulnerability: portability. Threat: theft.</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th>No anti-theft</th><th>Pedal lock</th><th>Satellite tracker</th></tr></thead>
+<tbody>
+<tr data-seg="69" data-seg-kind="table"><td>Thefts per 100,000 cars</td><td>1000</td><td>200</td><td>2</td></tr>
+<tr data-seg="70" data-seg-kind="table"><td>Expected events/year (f)</td><td>0.01</td><td>0.002</td><td>0.00002</td></tr>
+<tr data-seg="71" data-seg-kind="table"><td>Expected annual loss (f × €20,000)</td><td>€200 <small>(untreated)</small></td><td>€40 <small>(residual)</small></td><td>€0.40 <small>(residual)</small></td></tr>
+<tr data-seg="72" data-seg-kind="table"><td>Countermeasure cost (annual depreciation)</td><td>—</td><td>€12</td><td>€300</td></tr>
+<tr data-seg="73" data-seg-kind="table"><td><strong>Total annual cost</strong></td><td>€200</td><td><strong>€52</strong> ✓</td><td>€300.40</td></tr>
+</tbody></table></div>
+<div class="box tip" data-seg="74" data-seg-kind="box"><b>Lesson</b>
+The most effective countermeasure (satellite) isn't the best one: it costs more than the risk it removes. The best choice minimizes <em>residual risk + countermeasure cost</em>. <strong>But</strong> this reasoning suits a <strong>large fleet</strong>, where a single theft is tolerable. An individual owner may not tolerate even one theft (beyond their maximum sustainable impact), and should <strong>transfer</strong> the risk with insurance.
+</div>
+<h2 data-seg="75" data-seg-kind="heading" id="roadmap">Responsibilities, roadmap, review, conflicts of interest</h2>
+<ul>
+<li data-seg="76" data-seg-kind="list"><strong>Responsibilities</strong> are typically distributed according to the org chart: DB admins (DB security), project leaders (their project's data), network admin (network security), managers (indirectly responsible for supervising those directly responsible).</li>
+<li data-seg="77" data-seg-kind="list"><strong>Roadmap</strong>: which activities, when. It should <strong>prioritize the most important risks</strong>, <strong>spread the effort</strong> over time (incremental rollout of the most costly or risky countermeasures), integrate actions that have their own plans, and stay compatible with other company plans (financial, business).</li>
+<li data-seg="78" data-seg-kind="list"><strong>Review</strong>: <em>when</em> (every year, when a new service is installed, when the law changes) and <em>who</em> (internal or outsourced).</li>
+</ul>
+<div class="box warn" data-seg="79" data-seg-kind="box"><b>Conflicts of interest</b>
+Drafting, implementing and reviewing a plan are all demanding (in-house or outsourced?). Avoid giving the same party:
+<ul>
+<li><strong>Drafting + review</strong>: they might approve bad plans to show they did a good job.</li>
+<li><strong>Drafting + implementation</strong>: they might inflate risks to sell more countermeasures.</li>
+</ul>
+</div>
+<h2 data-seg="80" data-seg-kind="heading" id="ir">Incident response, business continuity, disaster recovery</h2>
+<h3 data-seg="81" data-seg-kind="heading">Incident response plan</h3>
+<p data-seg="82" data-seg-kind="prose">Procedures for when an incident occurs:</p>
+<ul>
+<li data-seg="83" data-seg-kind="list">the <strong>team</strong> that handles it;</li>
+<li data-seg="84" data-seg-kind="list"><strong>legal issues</strong>: whether and when to report to the police, and <strong>mandatory notifications</strong> (GDPR, NIS, national perimeter);</li>
+<li data-seg="85" data-seg-kind="list"><strong>evidence preservation</strong> (computer forensics);</li>
+<li data-seg="86" data-seg-kind="list">a <strong>log</strong> of incident-handling activities;</li>
+<li data-seg="87" data-seg-kind="list">external <strong>communications</strong> (e.g. with customers).</li>
+</ul>
+<p data-seg="88" data-seg-kind="prose">And what to do <strong>after</strong>: review the security plan and the incident response plan.</p>
+<h3 data-seg="89" data-seg-kind="heading">Business Continuity Plan (BCP) and Disaster Recovery Plan (DRP)</h3>
+<p data-seg="90" data-seg-kind="prose">These deal with threats of <strong>low probability and high impact</strong>: epidemics, earthquakes, fires, floods, hurricanes, utility outages, terrorism, cyber attacks.</p>
+<ul>
+<li data-seg="91" data-seg-kind="list"><strong>Requirements</strong>: the <strong>minimum set of services</strong> to maintain, and the <strong>time window</strong> within which services must be available again.</li>
+<li data-seg="92" data-seg-kind="list"><strong>The solution may include</strong>: a crisis command structure, backup and restore procedures, a <strong>secondary site</strong> (hot or cold), primary–secondary communication, <strong>data replication</strong>, and the services available at the secondary site.</li>
+</ul>
+<h2 data-seg="93" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="94" data-seg-kind="quiz-q">List the typical sections of a security plan.</summary><div data-seg="95" data-seg-kind="quiz-a">Perimeter, policy, current state (inventory + risk analysis), constraints, countermeasures, roadmap, responsibilities, review plan, incident response / BCP / DR.</div></details>
+<details><summary data-seg="96" data-seg-kind="quiz-q">What are the phases of PDCA?</summary><div data-seg="97" data-seg-kind="quiz-a">(Observe), Plan, Do (small scale), Check/Study, Act (large scale), repeat.</div></details>
+<details><summary data-seg="98" data-seg-kind="quiz-q">Define risk quantitatively.</summary><div data-seg="99" data-seg-kind="quiz-a">Expected annual loss P = f · I: expected incidents per year × impact per incident.</div></details>
+<details><summary data-seg="100" data-seg-kind="quiz-q">Name the four risk treatments with an example each.</summary><div data-seg="101" data-seg-kind="quiz-a">Accept (do nothing); mitigate frequency (firewall) or impact (backup); transfer (insurance); avoid (outsource or drop the activity).</div></details>
+<details><summary data-seg="102" data-seg-kind="quiz-q">Why can't a rare but catastrophic risk simply be accepted?</summary><div data-seg="103" data-seg-kind="quiz-a">Its impact exceeds the maximum sustainable impact: one occurrence would sink the organization. It must be mitigated (DR/BC) or transferred.</div></details>
+<details><summary data-seg="104" data-seg-kind="quiz-q">Limits of quantitative analysis?</summary><div data-seg="105" data-seg-kind="quiz-a">It's hard to price some assets (reputation) and to estimate frequencies of rare events (no statistics).</div></details>
+<details><summary data-seg="106" data-seg-kind="quiz-q">In the car example, why choose the pedal lock?</summary><div data-seg="107" data-seg-kind="quiz-a">Its total annual cost (€40 residual + €12) is the lowest; the satellite tracker costs €300/year to remove a €200 risk.</div></details>
+<details><summary data-seg="108" data-seg-kind="quiz-q">Give two conflict-of-interest scenarios.</summary><div data-seg="109" data-seg-kind="quiz-a">Same party drafts and reviews (accepts a bad plan); same party drafts and implements (inflates risks to sell countermeasures).</div></details>
+<details><summary data-seg="110" data-seg-kind="quiz-q">What are the two key requirements of a BCP/DRP?</summary><div data-seg="111" data-seg-kind="quiz-a">The minimum set of services to keep, and the time window within which they must be restored.</div></details>
+</div>
+<div class="pager"><a href="09_vuln_network.html"><small>← Previous</small>Network vulnerabilities</a><a href="11_design_principles.html"><small>Next →</small>Design principles</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/10_pianificazione.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

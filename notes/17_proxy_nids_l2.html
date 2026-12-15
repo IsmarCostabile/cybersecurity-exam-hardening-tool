@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Proxies, NIDS, L1/L2</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#proxy">Application proxies</a></li>
+<li><a href="#web">Web proxies</a></li>
+<li><a href="#tls">CONNECT &amp; TLS inspection</a></li>
+<li><a href="#nids">Network IDS</a></li>
+<li><a href="#switched">NIDS on switched networks</a></li>
+<li><a href="#ips">IPS &amp; stateful inspection</a></li>
+<li><a href="#scale">Scalability &amp; load balancing</a></li>
+<li><a href="#hids">HIDS vs NIDS</a></li>
+<li><a href="#l1">Layer 1: medium</a></li>
+<li><a href="#l2">Layer 2: switches &amp; Wi-Fi</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 11 · Network security</div>
+<h1>Application proxies, network IDS, layer 1–2 security</h1>
+<div class="src">Source: <code>085_networkSecurity_proxy_nids_livelli_1e2.pdf</code> (26 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+<ul>
+<li><strong>Application proxies</strong> split a connection into two transport sessions and check traffic at the application level. A <strong>reverse proxy</strong> sits in front of a web server; a <strong>transparent proxy</strong> intercepts without client configuration.</li>
+<li>HTTPS defeats inspection via the <strong>CONNECT</strong> method. Organizations install their own CA certificate on users' machines so the proxy can <strong>MitM TLS</strong>.</li>
+<li>A <strong>NIDS</strong> is a sniffer + rule or anomaly DB + detection engine. It suffers false positives and negatives, needs <strong>port mirroring</strong> on switched networks, must be <strong>stateful</strong> (TCP reassembly), and scales with flow-consistent load balancing, i.e. "half a LAG". An <strong>IPS</strong> reacts automatically, in-line. HIDS and NIDS are complementary.</li>
+<li><strong>L1</strong>: wiretapping, cutting, emissions; wireless is area coverage plus jamming. <strong>L2</strong>: MAC spoofing and flooding; counter with smart switches, port authentication (captive portal, <strong>802.1X</strong>), VLANs, broadcast limits. Wi-Fi isolation needs cryptography.</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="proxy">Application proxies</h2>
+<ul>
+<li data-seg="3" data-seg-kind="list"><strong>Two transport sessions</strong>: client ↔ proxy ↔ server.</li>
+<li data-seg="4" data-seg-kind="list">They allow <strong>application-level security checks</strong>, so they must understand the application protocol, at least partly.</li>
+<li data-seg="5" data-seg-kind="list">They're often used to prevent <strong>insecure behaviour by intranet users</strong>.</li>
+<li data-seg="6" data-seg-kind="list">Protocols: HTTP/HTTPS, SMTP/POP3/IMAP, FTP, DNS, SQL.</li>
+<li data-seg="7" data-seg-kind="list"><strong>Circuit-level proxies (SOCKS)</strong>: generic, independent of the application protocol. Useful to force authentication at the TCP/UDP level.</li>
+</ul>
+<h2 data-seg="8" data-seg-kind="heading" id="web">Web proxies</h2>
+<p data-seg="9" data-seg-kind="prose">Goals:</p>
+<ul>
+<li data-seg="10" data-seg-kind="list"><strong>authentication</strong> and access control to the service;</li>
+<li data-seg="11" data-seg-kind="list"><strong>malicious code scanning</strong>;</li>
+<li data-seg="12" data-seg-kind="list"><strong>anonymity</strong>;</li>
+<li data-seg="13" data-seg-kind="list"><strong>performance</strong> via caching (<strong>Squid</strong>);</li>
+<li data-seg="14" data-seg-kind="list"><strong>content modification</strong>: censorship, reformatting for small screens.</li>
+</ul>
+<p data-seg="15" data-seg-kind="prose">A <strong>reverse proxy</strong> sits near a web server and receives requests from the Internet. It provides security, load balancing, encryption (TLS) acceleration, static content caching and authentication. Open source examples: <strong>nginx</strong>, <strong>Traefik</strong>.</p>
+<div class="tbl"><table>
+<thead><tr><th>Regular (explicit) proxy</th><th>Transparent proxy</th></tr></thead>
+<tbody><tr data-seg="16" data-seg-kind="table">
+<td>Requires <strong>browser configuration</strong>: inconvenient, and its presence is obvious</td>
+<td><strong>Intercepts any HTTP request</strong> (e.g. via netfilter redirection), with no browser configuration: "it's there but you don't see it"</td>
+</tr></tbody></table></div>
+<p data-seg="17" data-seg-kind="prose">The slides propose an exercise: configure netfilter for a transparent proxy. The idea is a nat-table PREROUTING rule that <strong>REDIRECT</strong>s TCP port 80 traffic from the LAN interface to the proxy's local port, e.g. <code>iptables -t nat -A PREROUTING -i eth0 -p tcp --dport 80 -j REDIRECT --to-port 3128</code>.</p>
+<h2 data-seg="18" data-seg-kind="heading" id="tls">Web proxies, CONNECT and TLS</h2>
+<ul>
+<li data-seg="19" data-seg-kind="list">HTTP has the <strong>CONNECT</strong> method, which proxies interpret as "let an arbitrary connection through". It's used for encrypted connections (HTTPS), and if the connection is encrypted the proxy <strong>can't see its content</strong>.</li>
+<li data-seg="20" data-seg-kind="list">Disabling CONNECT makes HTTPS impossible.</li>
+<li data-seg="21" data-seg-kind="list">Large organizations need <strong>both TLS and application-level checks</strong>. The solution: user machines have an <strong>organization certificate (CA) installed</strong>, and users have no admin control over their machines. The proxy can then <strong>MitM TLS sessions</strong>, since it holds the corresponding private key and generates certificates on the fly that the clients trust.</li>
+</ul>
+<h2 data-seg="22" data-seg-kind="heading" id="nids">Network Intrusion Detection Systems (NIDS)</h2>
+<p data-seg="23" data-seg-kind="prose">A NIDS checks the network for <strong>traffic attributable to suspicious activity</strong>. Its components:</p>
+<div class="tbl"><table>
+<thead><tr><th>Component</th><th>Rule-based</th><th>Anomaly-based</th></tr></thead>
+<tbody>
+<tr data-seg="24" data-seg-kind="table"><td><strong>Sniffer</strong></td><td colspan="2">Captures traffic (special care needed on switched networks)</td></tr>
+<tr data-seg="25" data-seg-kind="table"><td><strong>Knowledge base</strong></td><td>DB of rules (signatures)</td><td>Model of "normal", built and updated with machine learning</td></tr>
+<tr data-seg="26" data-seg-kind="table"><td><strong>Detection engine</strong></td><td>Efficient lookup in the rule DB</td><td>Machine learning techniques</td></tr>
+</tbody></table></div>
+<p data-seg="27" data-seg-kind="prose"><strong>Problems</strong>, typical of automatic detection: <strong>false positives and false negatives</strong>, <strong>difficult tuning</strong>, the rule-based vs. anomaly-based trade-off (rules miss new attacks, anomaly detection raises more false alarms), and systems are hard to compare.</p>
+<p data-seg="28" data-seg-kind="prose">A famous NIDS: <strong>Snort</strong> (snort.org): rule-based, regularly updated public rules, open source, runs on Windows and Linux.</p>
+<h2 data-seg="29" data-seg-kind="heading" id="switched">NIDS on switched networks</h2>
+<p data-seg="30" data-seg-kind="prose">The NIDS must see the traffic, but sniffing a switched network is hard. Switches help with <strong>mirroring</strong> to a "destination port": <strong>port mirroring</strong>, <strong>multi-port mirroring</strong>, <strong>VLAN mirroring</strong>.</p>
+<div class="box warn" data-seg="31" data-seg-kind="box"><b>Caveat</b>The destination port's bandwidth may be insufficient, even on a full-speed switch: mirroring many ports onto one oversubscribes it, so packets are lost and you get false negatives.</div>
+<h2 data-seg="32" data-seg-kind="heading" id="ips">NIDS actions, IPS, and statefulness</h2>
+<ul>
+<li data-seg="33" data-seg-kind="list">A NIDS can <strong>log</strong> suspicious activity.</li>
+<li data-seg="34" data-seg-kind="list">It can <strong>automatically reconfigure a firewall</strong> (automatic contrast). Then it's called an <strong>Intrusion Prevention System (IPS)</strong>. A NIDS–IPS is typically <strong>in-line</strong> with a built-in firewall: essentially a two-interface firewall analysing the traffic passing through it.</li>
+<li data-seg="35" data-seg-kind="list"><strong>Caution</strong>: automatic countermeasures can trigger unexpectedly and cause problems, e.g. blocking legitimate traffic on false positives. An attacker could even spoof sources to make you block your own partners.</li>
+</ul>
+<h3 data-seg="36" data-seg-kind="heading">NIDS must be stateful</h3>
+<p data-seg="37" data-seg-kind="prose">Checking IP packets one by one isn't enough: most attacks are at the <strong>application level, encapsulated in TCP</strong>. The NIDS must follow the TCP session and apply rules to the resulting <strong>byte stream</strong>: reorder TCP segments (and IPv4 fragments). That is <strong>very expensive</strong>, with buffers allocated per connection. (Attackers exploit differences in reassembly between the NIDS and the end host to evade detection.)</p>
+<h2 data-seg="38" data-seg-kind="heading" id="scale">Scalability and load balancing</h2>
+<ul>
+<li data-seg="39" data-seg-kind="list">A NIDS should process <strong>all</strong> network traffic: one DB lookup per packet (the DB is in memory). <strong>Lost packets mean lost accuracy</strong> (false negatives).</li>
+<li data-seg="40" data-seg-kind="list">Required resources depend on the number of packets, the number of TCP flows, and the amount of out-of-order segments and fragmentation.</li>
+</ul>
+<h3 data-seg="41" data-seg-kind="heading">NIDS clusters</h3>
+<p data-seg="42" data-seg-kind="prose">A <strong>flow</strong> is the set of packets with the same 4-tuple &lt;saddr, sport, daddr, dport&gt; (or the same &lt;saddr, daddr&gt;). <strong>Each connection, i.e. both of its flows, must be analysed by the same NIDS.</strong></p>
+<h3 data-seg="43" data-seg-kind="heading">Link aggregation (LAG) and the "½ LAG" trick</h3>
+<ul>
+<li data-seg="44" data-seg-kind="list">Switches can aggregate several links into one logical link (LAG), using parallel links without spanning tree. It's auto-configured with <strong>LACP</strong> (IEEE 802.3ad).</li>
+<li data-seg="45" data-seg-kind="list">Traffic is balanced per flow, with <strong>each flow on the same link</strong>, so packets aren't reordered (TCP handles massive resequencing badly). The technique is a hash: <code>link = hash(src, dst)</code>.</li>
+<li data-seg="46" data-seg-kind="list"><strong>NIDS load balancing = ½ LAG</strong>: configure a LAG statically on <em>one</em> switch, put a NIDS behind each LAG port, and <strong>mirror the VLAN onto the LAG</strong>. The LAG sends identical flows to identical ports, so each flow always reaches the same NIDS. (If the hash is symmetric in src and dst, both directions of a connection land on the same NIDS, like the <a href="16_firewall.html#lb">firewall LB</a> trick.)</li>
+</ul>
+<h2 data-seg="47" data-seg-kind="heading" id="hids">HIDS vs. NIDS</h2>
+<div class="tbl"><table>
+<thead><tr><th>NIDS</th><th>Host IDS (HIDS)</th></tr></thead>
+<tbody><tr data-seg="48" data-seg-kind="table">
+<td>Legitimacy of <strong>traffic on the network</strong></td>
+<td>Legitimacy of <strong>software behaviour</strong> (system integrity, e.g. file changes, syscalls) and of the traffic to and from <strong>that specific host</strong></td>
+</tr></tbody></table></div>
+<p data-seg="49" data-seg-kind="prose">They are <strong>complementary approaches</strong> (defence in depth). Recall from <a href="08_buffer_overflow.html#detect">buffer overflow detection</a> that a host IDS checking only files misses an in-memory exploit, while syscall-level monitoring catches it.</p>
+<h2 data-seg="50" data-seg-kind="heading" id="l1">Layer 1: security of the transmission medium</h2>
+<div class="tbl"><table>
+<thead><tr><th>Medium</th><th>Vulnerabilities</th><th>Countermeasures</th></tr></thead>
+<tbody>
+<tr data-seg="51" data-seg-kind="table"><td><strong>Copper</strong></td><td>Wiretapping, cutting, <strong>electromagnetic emissions</strong></td><td>Physical protection, wiretap detection</td></tr>
+<tr data-seg="52" data-seg-kind="table"><td><strong>Fibre</strong></td><td>Wiretapping, cutting</td><td>Physical protection; wiretap detection with <strong>quantum methods</strong> (a quantum system is always disturbed by an observer)</td></tr>
+<tr data-seg="53" data-seg-kind="table"><td><strong>Wireless</strong></td><td>
+<ul>
+<li><strong>Area</strong> coverage, not per-socket: impossible to control who receives the traffic</li>
+<li>Coverage depends on station sensitivity: highly directional antennas reach very distant hotspots</li>
+<li>"<strong>Parasite</strong>" users</li>
+<li>Electromagnetic DoS (<strong>jamming</strong>), so unsuitable where availability is critical</li>
+<li>Limited bandwidth, the more so the more jamming-resilient (error-correcting codes)</li>
+</ul></td><td>Confidentiality and integrity through <strong>link-layer cryptography</strong>, more or less effective</td></tr>
+</tbody></table></div>
+<h2 data-seg="54" data-seg-kind="heading" id="l2">Layer 2: switches and Wi-Fi</h2>
+<h3 data-seg="55" data-seg-kind="heading">Switches</h3>
+<p data-seg="56" data-seg-kind="prose"><strong>Vulnerabilities</strong>: MAC address spoofing and flooding, broadcast storms, with impact on ARP, spanning tree and higher layers (see <a href="09_vuln_network.html#lan">network vulnerabilities</a>). Also firmware bugs and configuration errors.</p>
+<p data-seg="57" data-seg-kind="prose"><strong>Countermeasures</strong>:</p>
+<ul>
+<li data-seg="58" data-seg-kind="list">Smart switches detect and counter MAC-spoofing attacks, e.g. by <strong>tracking the ports where a MAC address appears</strong> (port security).</li>
+<li data-seg="59" data-seg-kind="list"><strong>Authentication</strong>:
+    <ul>
+<li><strong>MAC address lock</strong>: weak protection, since MACs can be spoofed</li>
+<li><strong>Web-based (captive portal)</strong>: at first access only DHCP and DNS work; the switch acts as a web server and asks for username and password over HTTP</li>
+<li><strong>802.1X</strong>: port-based network access control (covered in the cryptography applications part)</li>
+</ul>
+</li>
+<li data-seg="60" data-seg-kind="list"><strong>Isolation</strong>: <strong>VLANs</strong>.</li>
+<li data-seg="61" data-seg-kind="list"><strong>Broadcast limits</strong> (storm control).</li>
+</ul>
+<h3 data-seg="62" data-seg-kind="heading">Wi-Fi</h3>
+<ul>
+<li data-seg="63" data-seg-kind="list">Authentication: captive portal or 802.1X, always based on cryptographic methods.</li>
+<li data-seg="64" data-seg-kind="list"><strong>Isolation</strong>, for confidentiality and integrity, is guaranteed <strong>only by cryptographic methods</strong>, since anyone in range receives the frames.</li>
+</ul>
+<h2 data-seg="65" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="66" data-seg-kind="quiz-q">What distinguishes an application proxy from a stateful firewall?</summary><div data-seg="67" data-seg-kind="quiz-a">The proxy terminates two transport sessions and understands the application protocol, so it can inspect and modify content. A firewall filters packets and connections at L3/L4.</div></details>
+<details><summary data-seg="68" data-seg-kind="quiz-q">What's a reverse proxy used for?</summary><div data-seg="69" data-seg-kind="quiz-a">In front of web servers: security filtering, load balancing, TLS acceleration, static caching, authentication (nginx, Traefik).</div></details>
+<details><summary data-seg="70" data-seg-kind="quiz-q">Why is the CONNECT method a problem for web proxies?</summary><div data-seg="71" data-seg-kind="quiz-a">It tunnels arbitrary (often encrypted) connections through the proxy, so the proxy can't inspect content. Disabling it breaks HTTPS.</div></details>
+<details><summary data-seg="72" data-seg-kind="quiz-q">How do organizations inspect HTTPS?</summary><div data-seg="73" data-seg-kind="quiz-a">They install the organization's CA certificate on managed machines; the proxy MitMs TLS, issuing trusted certificates on the fly.</div></details>
+<details><summary data-seg="74" data-seg-kind="quiz-q">Rule-based vs anomaly-based NIDS?</summary><div data-seg="75" data-seg-kind="quiz-a">Rule-based matches known signatures (misses new attacks). Anomaly-based models normal behaviour with ML and flags deviations (catches novel attacks, more false positives).</div></details>
+<details><summary data-seg="76" data-seg-kind="quiz-q">Why must a NIDS be stateful?</summary><div data-seg="77" data-seg-kind="quiz-a">Attacks are in application data spread over TCP segments; the NIDS must reassemble and reorder streams (and IP fragments) to match rules.</div></details>
+<details><summary data-seg="78" data-seg-kind="quiz-q">What's the risk of an IPS?</summary><div data-seg="79" data-seg-kind="quiz-a">Automatic blocking can trigger on false positives (or spoofed traffic) and disrupt legitimate services.</div></details>
+<details><summary data-seg="80" data-seg-kind="quiz-q">Explain "NIDS load balancing = ½ LAG".</summary><div data-seg="81" data-seg-kind="quiz-a">Use a single switch's LAG (static), with a NIDS on each member port, and mirror the VLAN onto the LAG. The LAG's per-flow hashing sends each flow consistently to the same NIDS.</div></details>
+<details><summary data-seg="82" data-seg-kind="quiz-q">Why is wireless unsuitable for availability-critical systems?</summary><div data-seg="83" data-seg-kind="quiz-a">Jamming (electromagnetic DoS) is easy, and making links jamming-resistant reduces bandwidth.</div></details>
+<details><summary data-seg="84" data-seg-kind="quiz-q">Name four L2 countermeasures.</summary><div data-seg="85" data-seg-kind="quiz-a">MAC tracking (port security), port authentication (captive portal, 802.1X; MAC lock is weak), VLAN isolation, broadcast limits.</div></details>
+</div>
+<div class="pager"><a href="16_firewall.html"><small>← Previous</small>Firewalls &amp; netfilter</a><a href="18_crypto.html"><small>Next →</small>Cryptographic methods</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/17_proxy_nids_l2.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

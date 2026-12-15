@@ -1,0 +1,3 @@
+upload injection.php.png 
+
+poi posso passare argomenti a cmd con URL/cmd?cat%20/flag.txt

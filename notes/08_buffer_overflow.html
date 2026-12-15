@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Buffer Overflow</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#def">Definition &amp; relevance</a></li>
+<li><a href="#memory">Process memory &amp; stack frames</a></li>
+<li><a href="#attack">Stack smashing: the idea</a></li>
+<li><a href="#problems">Difficulties</a></li>
+<li><a href="#structure">Structure &amp; testing</a></li>
+<li><a href="#detect">Detection &amp; hiding</a></li>
+<li><a href="#counter">Countermeasures</a></li>
+<li><a href="#variants">Variants</a></li>
+<li><a href="#rop">ROP</a></li>
+<li><a href="#tools">Tools</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 03 · Software vulnerabilities</div>
+<h1>Buffer overflow attacks</h1>
+<div class="src">Source: <code>035_vulnerabiliySoftware_bufferOverflow.pdf</code> (58 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+A <strong>buffer overflow</strong> writes more data into a buffer than it can hold, corrupting adjacent memory. C/C++ don't check bounds by default, and huge amounts of software (kernels, servers, browsers, interpreters…) are written in them and receive untrusted input. In a <strong>stack-based</strong> attack the input overwrites the <strong>return pointer</strong> in the stack frame so that, when the function returns, execution jumps to attacker-supplied code (the <em>payload</em>).
+<ul>
+<li><strong>Practical difficulties</strong>: unknown RP offset and buffer address (mitigated by <strong>NOP sleds</strong>), relocatable code, forbidden bytes (input truncation), the function must actually return.</li>
+<li><strong>Countermeasures</strong>: <strong>canaries</strong>, <strong>NX/DEP</strong>, <strong>ASLR</strong>, least privilege, patching.</li>
+<li><strong>Bypasses and variants</strong>: heap-based overflows, integer/length bugs, <strong>Return-Oriented Programming</strong> (beats NX; canaries still help).</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="def">Definition and relevance</h2>
+<div class="box def" data-seg="3" data-seg-kind="box"><b>Definition</b>
+<strong>Buffer overflow</strong> (or <em>buffer overrun</em>): the moment during execution when <strong>more data is written into a buffer than it can contain</strong>. The memory after the buffer is modified, which creates a potentially inconsistent state. If undetected, the result is a process <strong>crash</strong> or <strong>anomalous behaviour</strong>.
+</div>
+<ul>
+<li data-seg="4" data-seg-kind="list">It's only a problem where there's <strong>no error handling</strong>. Interpreters, Java and Python check automatically, while <strong>C/C++/assembly don't by default</strong>: they're designed for efficiency.</li>
+<li data-seg="5" data-seg-kind="list"><strong>Lots of base software is in C</strong>: kernels, OS commands, graphical environments, libraries, embedded/IoT firmware. It often contains the <em>mechanisms</em> that enforce security policies, and so it receives untrusted input.</li>
+<li data-seg="6" data-seg-kind="list"><strong>Lots of application software is in C/C++</strong>: office suites, PDF viewers, browsers, mail clients, interpreters (JVM, JS, Python, bash), DBMSs, servers (web, mail, DNS, FTP), P2P software. Much of it receives untrusted input, either downloaded or as requests it is built to wait for.</li>
+</ul>
+<p data-seg="7" data-seg-kind="prose"><strong>Detecting the vulnerability is easy:</strong> feed a <strong>very long string</strong> into the field. If the program crashes, it's vulnerable (rarely you'll only see an evident anomaly). That is the essence of <em>fuzzing</em>.</p>
+<p data-seg="8" data-seg-kind="prose">Attack families: <strong>stack-based</strong> (stack smashing), <strong>heap-based</strong> (heap smashing), <strong>Return-Oriented Programming</strong>. All aim to <strong>execute machine code chosen by the attacker by crafting the input</strong>. The course focuses on stack-based attacks on Linux x86-32.</p>
+<p data-seg="9" data-seg-kind="prose"><strong>Target</strong>: a process that doesn't check overflow on at least one buffer. It's either already waiting for network input (e.g. a web server), or one the attacker, already a local user, can launch (e.g. <code>passwd</code>, which is setuid root).</p>
+<h3 data-seg="10" data-seg-kind="heading">Example vulnerable program (from the slides)</h3>
+<pre data-seg="11" data-seg-kind="code"><code>#include &lt;stdio.h&gt;
+int main(int argc, char** argv) { f(); }
+
+void f() {
+    char buffer[16];
+    int i;
+    printf("input&gt; ");
+    fflush(stdout);
+    <span class="r">scanf("%s", buffer);</span>          <span class="c">/* no length limit! */</span>
+    i = 0;
+    while (buffer[i] != 0) { fputc(buffer[i] + 1, stdout); i++; }
+    printf("\n");
+}</code></pre>
+<p data-seg="12" data-seg-kind="prose"><code>scanf("%s")</code> copies an arbitrarily long word into a 16-byte buffer. The fix is <code>scanf("%15s", buffer)</code> or <code>fgets(buffer, sizeof buffer, stdin)</code>.</p>
+<h2 data-seg="13" data-seg-kind="heading" id="memory">Process memory and stack frames</h2>
+<p data-seg="14" data-seg-kind="prose">A process's memory has at least: <strong>program</strong> code (<code>r-x</code>), <strong>data</strong> (<code>rw</code>, historically <code>rwx</code>), and <strong>stack</strong> (historically <code>rwx</code>). In Linux 32-bit, the virtual address space contains, from low to high: the executable's code, data/BSS, the <strong>heap</strong> (<code>malloc()</code>, growing up), shared libraries (<code>.so</code>), and the <strong>stack</strong> (growing down from high addresses), with the kernel above.</p>
+<p data-seg="15" data-seg-kind="prose">A <strong>stack frame</strong> is the data on the stack associated with one function execution. A call creates a frame and a return destroys it. It contains:</p>
+<ul>
+<li data-seg="16" data-seg-kind="list">the function's <strong>actual parameters</strong> (arguments),</li>
+<li data-seg="17" data-seg-kind="list">the <strong>return pointer</strong> (RP, the saved instruction pointer: where to resume in the caller),</li>
+<li data-seg="18" data-seg-kind="list"><strong>local variables</strong> (which may be buffers).</li>
+</ul>
+<div class="box tip" data-seg="19" data-seg-kind="box"><b>Don't memorize the order. Reason about it.</b>
+The order (arguments → return pointer → locals) is the same for all imperative languages and <em>can't be otherwise</em>. The caller pushes the arguments, the <code>call</code> instruction pushes the RP, then the callee allocates its locals. The order <em>among</em> local variables is up to the compiler.
+</div>
+<figure data-seg="20" data-seg-kind="figure">
+<svg aria-label="Stack frames before and after overflow" role="img" viewbox="0 0 720 360">
+<defs><marker id="a8" markerheight="7" markerwidth="7" orient="auto" refx="9" refy="5" viewbox="0 0 10 10"><path class="acc" d="M0,0 L10,5 L0,10 z"></path></marker></defs>
+<text font-weight="600" text-anchor="middle" x="160" y="18">normal</text>
+<text font-weight="600" text-anchor="middle" x="520" y="18">after overflow</text>
+<g font-size="13">
+<rect class="box-s" height="34" width="200" x="60" y="30"></rect><text text-anchor="middle" x="160" y="52">main() args</text>
+<rect class="box-s" height="34" width="200" x="60" y="64"></rect><text text-anchor="middle" x="160" y="86">main() return pointer</text>
+<rect class="box-s" height="34" width="200" x="60" y="98"></rect><text text-anchor="middle" x="160" y="120">main() locals</text>
+<rect class="box-s" height="34" width="200" x="60" y="140"></rect><text text-anchor="middle" x="160" y="162">f() args</text>
+<rect class="box-d" height="34" width="200" x="60" y="174"></rect><text font-weight="600" text-anchor="middle" x="160" y="196">f() return pointer</text>
+<rect class="box-s" height="50" width="200" x="60" y="208"></rect><text text-anchor="middle" x="160" y="238">char buffer[16]</text>
+<rect class="box-s" height="34" width="200" x="60" y="258"></rect><text text-anchor="middle" x="160" y="280">int i</text>
+<rect class="box-s" height="34" width="200" x="420" y="30"></rect><text text-anchor="middle" x="520" y="52">main() args</text>
+<rect class="box-s" height="34" width="200" x="420" y="64"></rect><text text-anchor="middle" x="520" y="86">…</text>
+<rect class="box-w" height="76" width="200" x="420" y="98"></rect><text font-weight="600" text-anchor="middle" x="520" y="132">payload</text><text class="muted" font-size="11" text-anchor="middle" x="520" y="150">(NOPs + code)</text>
+<rect class="box-w" height="34" width="200" x="420" y="174"></rect><text font-weight="600" text-anchor="middle" x="520" y="196">fake RP → payload</text>
+<rect class="box-a" height="50" width="200" x="420" y="208"></rect><text text-anchor="middle" x="520" y="238">AAAA…AAAA</text>
+<rect class="box-s" height="34" width="200" x="420" y="258"></rect><text text-anchor="middle" x="520" y="280">int i</text>
+</g>
+<path class="line" d="M30 290 V40" marker-end="url(#a8)" stroke-width="1.5"></path><text class="muted" font-size="11" text-anchor="middle" transform="rotate(-90 22 170)" x="22" y="170">higher addresses</text>
+<path d="M650 255 V110" fill="none" marker-end="url(#a8)" stroke="var(--warn)" stroke-width="2"></path><text class="muted" font-size="11" text-anchor="middle" transform="rotate(-90 662 190)" x="662" y="190">buffer write direction</text>
+<path d="M620 191 C 690 191, 690 136, 622 136" fill="none" marker-end="url(#a8)" stroke="var(--warn)" stroke-dasharray="4 3" stroke-width="1.5"></path>
+<text class="muted" font-size="13" text-anchor="middle" x="360" y="330">The stack grows toward lower addresses, but a buffer is written toward higher addresses,</text>
+<text class="muted" font-size="13" text-anchor="middle" x="360" y="348">so an overflowing write reaches the saved return pointer.</text>
+</svg>
+<figcaption>Stack-smashing in one picture (simplified from slides 17–18)</figcaption>
+</figure>
+<h2 data-seg="21" data-seg-kind="heading" id="attack">Stack smashing: the idea</h2>
+<p data-seg="22" data-seg-kind="prose">A single crafted input string does two things:</p>
+<ol>
+<li data-seg="23" data-seg-kind="list"><strong>Injects arbitrary machine code</strong> (the <em>payload</em> or <em>shellcode</em>) into memory, either in the buffer or beyond it thanks to the overflow.</li>
+<li data-seg="24" data-seg-kind="list"><strong>Redirects execution</strong> to that code by overwriting the <strong>return pointer</strong> in the stack frame next to the buffer.</li>
+</ol>
+<p data-seg="25" data-seg-kind="prose">The payload runs <strong>when the vulnerable function returns</strong> to its caller: the <code>ret</code> instruction pops the fake RP into the instruction pointer.</p>
+<h2 data-seg="26" data-seg-kind="heading" id="problems">Practical difficulties (and how they're handled)</h2>
+<div class="tbl"><table>
+<thead><tr><th>Problem</th><th>Why</th><th>Approach (slides)</th></tr></thead>
+<tbody>
+<tr data-seg="27" data-seg-kind="table"><td><strong>Where is the RP?</strong></td><td>The exact offset of the RP from the start of the buffer is unknown</td><td>Repeat the fake RP value several times in the input. <strong>Alignment</strong> helps: words, buffers and pointers sit at multiples of 2/4/8 bytes.</td></tr>
+<tr data-seg="28" data-seg-kind="table"><td><strong>What value to put in the RP?</strong></td><td>The RP must be an <em>absolute</em> address, but the buffer's address varies with configuration, input and environment</td><td>Try many values automatically (each failure = a crash). Use a <strong>NOP sled</strong> to widen the target.</td></tr>
+<tr data-seg="29" data-seg-kind="table"><td><strong>Jumps inside the payload</strong></td><td>The code's load address is unknown, and normally linker/loader resolve addresses</td><td><strong>Relocatable code</strong>: PC-relative addressing (not available on x86-32), or read the program counter and use base-register addressing</td></tr>
+<tr data-seg="30" data-seg-kind="table"><td><strong>Which programs/libraries exist?</strong></td><td>Unknown shells, tools, libraries on the target</td><td>Use <strong>system calls directly</strong> (e.g. <code>execve</code>)</td></tr>
+<tr data-seg="31" data-seg-kind="table"><td><strong>Truncated input</strong></td><td>The input must be read entirely. <code>scanf</code> stops at whitespace (0x20, 0x09, 0x0b, 0x0a…); <code>strcpy</code> stops at <code>0x00</code>. But the input is a program!</td><td>Avoid those bytes by using <strong>equivalent instructions</strong>. For example, the execve syscall number 11 is 0x0b (a whitespace byte for scanf), so it's computed arithmetically instead of loaded directly.</td></tr>
+<tr data-seg="32" data-seg-kind="table"><td><strong>The function must terminate</strong></td><td>If the function never returns, the RP is never used</td><td>Ideal: no local variables between buffer and RP. Otherwise the overwritten locals need values that still let the function finish.</td></tr>
+</tbody></table></div>
+<h3 data-seg="33" data-seg-kind="heading">The NOP sled: measuring the advantage</h3>
+<p data-seg="34" data-seg-kind="prose">Put a long run of <code>NOP</code> instructions before the payload. Jumping <em>anywhere</em> in the sled slides into the payload, so instead of one valid entry point there are <em>n+1</em>.</p>
+<div class="box def" data-seg="35" data-seg-kind="box"><b>Formula</b>
+If <em>p</em> attempts are needed without NOPs and you add <em>n</em> NOPs, the attempts become <strong>p′ = p / (n+1)</strong>. This assumes the memory layout, while unknown, is the <em>same</em> on every attempt. With ASLR it isn't.
+</div>
+<p data-seg="36" data-seg-kind="prose">Caveat: too many NOPs may overflow past the valid stack area and crash the input routine (e.g. <code>scanf</code>) itself.</p>
+<h2 data-seg="37" data-seg-kind="heading" id="structure">Exploit structure and testing</h2>
+<p data-seg="38" data-seg-kind="prose">An exploit can be written byte by byte in machine code, in C (compiled, then extracted with a debugger or <code>objdump</code> and hand-fixed, since the compiler doesn't respect our constraints), or in assembly (maximum freedom).</p>
+<p data-seg="39" data-seg-kind="prose">The slides' exploit has five parts, in input order:</p>
+<ol>
+<li data-seg="40" data-seg-kind="list"><strong>Buffer filler</strong>: <code>'A'</code> × buffer length</li>
+<li data-seg="41" data-seg-kind="list"><strong>Fake return pointer</strong>, repeated a few times (estimated distance). Watch out for local variables!</li>
+<li data-seg="42" data-seg-kind="list"><strong>Payload data</strong> (e.g. the path string of the program to launch)</li>
+<li data-seg="43" data-seg-kind="list"><strong>NOP sequence</strong>: the longer it is, the easier it is to hit the entry point</li>
+<li data-seg="44" data-seg-kind="list"><strong>The payload</strong>: it uses the <code>execve()</code> system call, which <em>replaces</em> the current process image with another executable (same PID; the original process disappears)</li>
+</ol>
+<p data-seg="45" data-seg-kind="prose">In the course example the payload replaces the vulnerable process with a program that offers a remote shell on a TCP port. The test checks <code>netstat -l -a --inet -n</code> for the new listening port and then connects to it. The shell runs <strong>with the same user as the target</strong>, which is why the target's privileges matter.</p>
+<h2 data-seg="46" data-seg-kind="heading" id="detect">Detection and hiding</h2>
+<p data-seg="47" data-seg-kind="prose">With the simple approach, the original server process is <strong>completely replaced</strong> by the attacker's shell:</p>
+<ul>
+<li data-seg="48" data-seg-kind="list">It's invasive and users may notice quickly, but the admin might mistake it for a server bug.</li>
+<li data-seg="49" data-seg-kind="list"><strong>Nothing anomalous appears in server or system logs</strong>; a host IDS sees <strong>no changed files</strong>.</li>
+<li data-seg="50" data-seg-kind="list">The shell is visible as a TCP connection/listener in <code>netstat</code>.</li>
+<li data-seg="51" data-seg-kind="list">A <strong>network IDS</strong> may recognize the attack if it's known.</li>
+<li data-seg="52" data-seg-kind="list">Only <strong>system-call-level</strong> monitoring is really effective. For example, process accounting (<code>acct</code>) would log the shell's execution; some host IDSs and antivirus use this approach.</li>
+</ul>
+<p data-seg="53" data-seg-kind="prose"><strong>Hiding</strong>: leave the server intact by changing the stack minimally and using <code>fork()</code> (the same syscall servers use to handle requests), so that one clone does the <code>execve</code>. <strong>Masking</strong>: use UDP instead of TCP. The listening socket still shows in netstat, but UDP is connectionless so the peer address isn't visible, although a sniffer sees it when packets arrive.</p>
+<h2 data-seg="54" data-seg-kind="heading" id="counter">Countermeasures</h2>
+<h3 data-seg="55" data-seg-kind="heading">Programmer</h3>
+<ul>
+<li data-seg="56" data-seg-kind="list"><strong>Avoid buffer overflows</strong> (bounded functions such as <code>fgets</code>, <code>strncpy</code>/<code>strlcpy</code>, <code>snprintf</code>). This is very hard in practice. Changing language works but usually costs efficiency.</li>
+<li data-seg="57" data-seg-kind="list"><strong>Canaries</strong>: values the compiler places between locals and the RP and <strong>checks before each function return</strong>. If the stack is inconsistent, the canary "sings" and the process aborts. There's a small overhead. <strong>gcc enables them by default</strong> (they can be disabled with <code>-fno-stack-protector</code>).</li>
+</ul>
+<h3 data-seg="58" data-seg-kind="heading">Administrator</h3>
+<ul>
+<li data-seg="59" data-seg-kind="list"><em>Proactive, for unknown vulnerabilities</em>: run exposed processes as <strong>unprivileged users</strong> (confinement principle); <strong>IDS</strong> may detect the attack; <strong>application-level firewalls/proxies</strong> check protocol correctness (e.g. reject over-long fields).</li>
+<li data-seg="60" data-seg-kind="list"><em>For known vulnerabilities</em>: <strong>patching</strong>, <strong>wrapping</strong>, <strong>confinement</strong>.</li>
+</ul>
+<h3 data-seg="61" data-seg-kind="heading">System designer (OS/kernel)</h3>
+<ul>
+<li data-seg="62" data-seg-kind="list"><strong>Non-executable stack: NX bit</strong> (x86 PAE). Supported on Linux ≥ 2.6.8 with hardware support; Windows calls it <strong>DEP</strong> (≥ XP SP2). It <strong>doesn't</strong> stop execution of code already in <code>.text</code> (the program and linked libraries), which is exactly what ROP exploits. Rarely, code legitimately lived on the stack (JIT compilers).</li>
+<li data-seg="63" data-seg-kind="list"><strong>ASLR (Address Space Layout Randomization)</strong>: the stack (and libraries, heap) position is <strong>randomized at <code>exec</code></strong>, but <strong>inherited on <code>fork</code></strong>. On Linux it's controlled by <code>/proc/sys/kernel/randomize_va_space</code>; Windows has it since Vista. It doesn't solve the problem definitively, but it invalidates most known attacks. It's <strong>less effective with process pooling</strong> (e.g. Apache): all pool processes are fork clones of the parent, so they share the same stack address and the attacker can keep guessing.</li>
+</ul>
+<div class="tbl"><table>
+<thead><tr><th>Countermeasure</th><th>Stops</th><th>Doesn't stop</th></tr></thead>
+<tbody>
+<tr data-seg="64" data-seg-kind="table"><td>Canaries</td><td>RP overwrite via linear stack overflow (detected at return)</td><td>Heap overflows, overwrites of function pointers before the return</td></tr>
+<tr data-seg="65" data-seg-kind="table"><td>NX / DEP</td><td>Executing injected code on the stack</td><td>ROP / return-to-libc (reuses existing code)</td></tr>
+<tr data-seg="66" data-seg-kind="table"><td>ASLR</td><td>Hard-coded addresses (needs guessing)</td><td>Forked pools (same layout), information leaks</td></tr>
+</tbody></table></div>
+<h2 data-seg="67" data-seg-kind="heading" id="variants">Variants</h2>
+<h3 data-seg="68" data-seg-kind="heading">String-size formats and signedness bugs</h3>
+<p data-seg="69" data-seg-kind="prose">Some formats encode a string as <em>length + bytes</em> instead of a NUL-terminated string. The typical check <code>if (len &lt; BUFLEN)</code> is <strong>always true for negative numbers</strong>.</p>
+<pre data-seg="70" data-seg-kind="code"><code><span class="r">short len;</span>                          <span class="c">/* should be: unsigned short len; */</span>
+char buffer[BUFLEN];
+read(fd, &amp;len, sizeof(len));        <span class="c">/* read string length */</span>
+if (!(len &lt; BUFLEN)) error();       <span class="c">/* 65535 read as signed short is -1 → check passes */</span>
+read(fd, buffer, len);              <span class="c">/* read() treats len as unsigned → 65535 bytes! */</span></code></pre>
+<p data-seg="71" data-seg-kind="prose">A signed <code>short</code> ranges from −32768 to +32767, an unsigned one from 0 to 65535, and the bit pattern of 65535 is −1 when signed. The fix: declare lengths <strong>unsigned</strong>.</p>
+<h3 data-seg="72" data-seg-kind="heading">Integer overflow in dynamic allocation</h3>
+<p data-seg="73" data-seg-kind="prose">To read <code>len</code> bytes plus the terminator you call <code>malloc(len+1)</code>. If <code>len</code> is an unsigned short equal to 65535 (2<sup>16</sup>−1), then <code>len+1</code> wraps to <strong>0</strong>, and you allocate zero bytes and then write 65535 into it.</p>
+<h3 data-seg="74" data-seg-kind="heading">Heap-based overflow</h3>
+<p data-seg="75" data-seg-kind="prose">The buffer is allocated on the heap via <code>malloc()</code>. The overflow targets <strong>function pointers stored in data structures</strong> near the buffer, which play a role similar to the RP. OOP and C++ use code pointers in data structures heavily (vtables).</p>
+<p data-seg="76" data-seg-kind="prose">Modern systems protect the stack (ASLR, canaries, NX), so attacks increasingly move <strong>off the stack</strong>: heap-based overflows and ROP.</p>
+<h2 data-seg="77" data-seg-kind="heading" id="rop">Return-Oriented Programming (ROP)</h2>
+<p data-seg="78" data-seg-kind="prose">Code doesn't have to be <em>injected</em>. The attacker can execute code that's already there, in <strong>shared libraries</strong> (<code>.so</code>/<code>.DLL</code>), which are loaded by the OS and full of useful routines. On Windows some standard libraries were loaded at known addresses, and there are "inventories" of useful snippets (<em>gadgets</em>, each ending with <code>RETURN</code>).</p>
+<ul>
+<li data-seg="79" data-seg-kind="list">The overflow writes a <strong>chain of fake RPs</strong> onto the stack: fakeRP(1), fakeRP(2), fakeRP(3)…, each pointing to library code.</li>
+<li data-seg="80" data-seg-kind="list">When a snippet executes <code>RETURN</code>, the CPU pops the <strong>next</strong> fakeRP. That's just the standard semantics of the return instruction.</li>
+<li data-seg="81" data-seg-kind="list">Chaining gadgets gives a <strong>Turing-complete</strong> language.</li>
+</ul>
+<div class="tbl"><table>
+<thead><tr><th>vs. NX</th><th>vs. ASLR</th><th>vs. canaries</th></tr></thead>
+<tbody><tr data-seg="82" data-seg-kind="table">
+<td><strong>Bypassed</strong>: nothing executes on the stack</td>
+<td><strong>Bypassed</strong> in the slides' framing: no injected code to locate, so no need for a NOP sled. (In practice, library ASLR forces the attacker to leak an address first.)</td>
+<td><strong>Still effective</strong>: the stack is still made inconsistent</td>
+</tr></tbody></table></div>
+<h2 data-seg="83" data-seg-kind="heading" id="tools">Tools</h2>
+<ul>
+<li data-seg="84" data-seg-kind="list"><strong>Metasploit</strong>: a framework for building exploits automatically, including buffer-overflow ones (a malware development environment with a scripting language).</li>
+<li data-seg="85" data-seg-kind="list"><strong>gdb + GEF</strong>, <strong>pwntools</strong>, <strong>Radare2</strong>, <strong>Ghidra</strong>, <strong>IDA Pro</strong>: debugging, exploitation and reverse engineering tools.</li>
+</ul>
+<h2 data-seg="86" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="87" data-seg-kind="quiz-q">Why are C/C++ programs prone to buffer overflow while Java/Python aren't?</summary><div data-seg="88" data-seg-kind="quiz-a">C/C++ don't check bounds by default (designed for efficiency); interpreters and managed runtimes check automatically and raise errors.</div></details>
+<details><summary data-seg="89" data-seg-kind="quiz-q">What does a stack frame contain, and in which order?</summary><div data-seg="90" data-seg-kind="quiz-a">From higher to lower addresses: arguments, return pointer, local variables. The caller pushes the args, <code>call</code> pushes the RP, the callee allocates the locals. The order among locals is the compiler's choice.</div></details>
+<details><summary data-seg="91" data-seg-kind="quiz-q">Why can overflowing a local buffer overwrite the return pointer?</summary><div data-seg="92" data-seg-kind="quiz-a">The stack grows toward lower addresses but buffers are written toward higher addresses, so writing past the end of a local buffer reaches the saved RP above it.</div></details>
+<details><summary data-seg="93" data-seg-kind="quiz-q">What is a NOP sled and what's the gain?</summary><div data-seg="94" data-seg-kind="quiz-a">A run of NOPs before the payload that turns n+1 addresses into valid entry points, reducing attempts from p to p/(n+1), assuming a fixed memory layout.</div></details>
+<details><summary data-seg="95" data-seg-kind="quiz-q">Why must the payload avoid certain bytes?</summary><div data-seg="96" data-seg-kind="quiz-a">The input routine would truncate it: scanf stops at whitespace (0x20, 0x09, 0x0a, 0x0b…), strcpy at 0x00. Equivalent instructions without those bytes are used.</div></details>
+<details><summary data-seg="97" data-seg-kind="quiz-q">What do canaries, NX and ASLR each do?</summary><div data-seg="98" data-seg-kind="quiz-a">Canaries: a check value before the RP, verified at function return. NX: the stack/data aren't executable. ASLR: randomize stack, heap and library addresses at exec.</div></details>
+<details><summary data-seg="99" data-seg-kind="quiz-q">Why is ASLR weak for Apache-like process pools?</summary><div data-seg="100" data-seg-kind="quiz-a">Pool processes are created by fork, which inherits the parent's layout, so all share the same addresses and the attacker can retry against the same layout.</div></details>
+<details><summary data-seg="101" data-seg-kind="quiz-q">Explain the signed-length bug.</summary><div data-seg="102" data-seg-kind="quiz-a">A length declared signed (e.g. short) set to 65535 reads as −1, so it passes <code>len &lt; BUFLEN</code>; then read() interprets it as unsigned and reads 65535 bytes into a small buffer. Fix: use unsigned types.</div></details>
+<details><summary data-seg="103" data-seg-kind="quiz-q">Why does ROP bypass NX but not canaries?</summary><div data-seg="104" data-seg-kind="quiz-a">ROP executes only existing library code (executable pages), so NX doesn't help; but it still overwrites the stack including the RP region, so the canary check detects it at return.</div></details>
+<details><summary data-seg="105" data-seg-kind="quiz-q">Why is a successful stack-smashing attack hard to detect from logs?</summary><div data-seg="106" data-seg-kind="quiz-a">The process is replaced via execve: no log entries and no changed files. Only syscall-level monitoring (e.g. acct), network IDS signatures, or netstat show anything.</div></details>
+</div>
+<div class="pager"><a href="07_xss_csrf.html"><small>← Previous</small>XSS &amp; CSRF</a><a href="09_vuln_network.html"><small>Next →</small>Network vulnerabilities</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/08_buffer_overflow.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

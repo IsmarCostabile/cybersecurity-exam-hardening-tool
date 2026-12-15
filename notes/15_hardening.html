@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Hardening</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#va">Vulnerability assessment</a></li>
+<li><a href="#hard">Hardening</a></li>
+<li><a href="#method">Principles</a></li>
+<li><a href="#actions">Typical actions</a></li>
+<li><a href="#wrap">Wrapping</a></li>
+<li><a href="#tools">Tools</a></li>
+<li><a href="#patch">Security patches</a></li>
+<li><a href="#logs">Logging &amp; log auditing</a></li>
+<li><a href="#siem">SIEM</a></li>
+<li><a href="#checklist">Practical checklist</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lab 08 · Countermeasures</div>
+<h1>Vulnerability assessment &amp; hardening</h1>
+<div class="src">Source: <code>08_Hardening.pdf</code> (16 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+<strong>Vulnerability assessment</strong> finds the problems. <strong>Automatic</strong> VA is cheap and periodic but only finds <em>well-known</em> vulnerabilities and misconfigurations. <strong>Manual</strong> VA checks processes, services, permissions, users, ports, firewall and logs.
+<p><strong>Hardening</strong> fixes them by <strong>reducing the attack surface</strong>:</p>
+<ul>
+<li>remove what's unnecessary, minimize rights, isolate;</li>
+<li>wrap critical executables; protect services with firewalls and proxies;</li>
+<li>apply <strong>timely patches</strong>;</li>
+<li>log, protect the logs, and audit them (logwatch, SIEM).</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="va">Vulnerability assessment (VA)</h2>
+<h3 data-seg="3" data-seg-kind="heading">Automatic VA</h3>
+<p data-seg="4" data-seg-kind="prose">An automated study to find which vulnerabilities, <strong>configuration errors or software bugs</strong>, are present in a system.</p>
+<ul>
+<li data-seg="5" data-seg-kind="list">Highly automated, up to report generation, with little human intervention. Run <strong>periodically</strong>.</li>
+<li data-seg="6" data-seg-kind="list">Effective <strong>only for well-known vulnerabilities</strong> in widespread products and typical configuration errors. <strong>Ineffective for custom software.</strong></li>
+<li data-seg="7" data-seg-kind="list"><strong>Cheap</strong> compared to a penetration test.</li>
+<li data-seg="8" data-seg-kind="list">The tools use a <strong>vulnerability database</strong> that lists the known vulnerabilities for each software and version (e.g. OpenVAS, Nessus).</li>
+<li data-seg="9" data-seg-kind="list"><strong>Well-known vulnerabilities are the biggest danger</strong>, because the exploit is known.</li>
+</ul>
+<h3 data-seg="10" data-seg-kind="heading">Manual VA</h3>
+<p data-seg="11" data-seg-kind="prose">The process of finding vulnerabilities or potential vulnerabilities by hand. Main tasks:</p>
+<ul>
+<li data-seg="12" data-seg-kind="list">check <strong>running processes and services</strong>;</li>
+<li data-seg="13" data-seg-kind="list">check <strong>filesystem and process permissions</strong>;</li>
+<li data-seg="14" data-seg-kind="list">check <strong>users' permissions</strong>;</li>
+<li data-seg="15" data-seg-kind="list"><strong>network</strong>: open ports, firewall;</li>
+<li data-seg="16" data-seg-kind="list"><strong>log</strong> check.</li>
+</ul>
+<h2 data-seg="17" data-seg-kind="heading" id="hard">Hardening</h2>
+<div class="box def" data-seg="18" data-seg-kind="box"><b>Definition</b>
+<strong>Hardening</strong> is securing a system by <strong>reducing its attack surface</strong>: mitigating risks to make it more resistant to attacks. The risks are discovered by the vulnerability assessment. In short, <strong>hardening fixes what VA found</strong>.
+</div>
+<p data-seg="19" data-seg-kind="prose">It includes updating software, disabling unnecessary functions and services, strengthening password policies, applying security patches, and implementing network controls. Main tasks:</p>
+<ul>
+<li data-seg="20" data-seg-kind="list"><strong>Services</strong>: only critical services running, with secure configurations.</li>
+<li data-seg="21" data-seg-kind="list"><strong>Firewall</strong> configuration.</li>
+<li data-seg="22" data-seg-kind="list"><strong>Patching</strong> source code.</li>
+<li data-seg="23" data-seg-kind="list"><strong>Updates</strong>: sometimes just upgrading the OS patches the vulnerabilities.</li>
+</ul>
+<h2 data-seg="24" data-seg-kind="heading" id="method">Methodology: basic principles</h2>
+<p data-seg="25" data-seg-kind="prose">These mirror the <a href="11_design_principles.html">design principles</a>:</p>
+<div class="tbl"><table>
+<tbody>
+<tr data-seg="26" data-seg-kind="table"><td>Simplicity</td><td>Open design</td><td>Compartmentalization</td></tr>
+<tr data-seg="27" data-seg-kind="table"><td>Minimum exposure</td><td>Least privilege</td><td>Minimum trust, maximum trustworthiness</td></tr>
+<tr data-seg="28" data-seg-kind="table"><td>Secure, fail-safe defaults</td><td>Complete mediation</td><td>No single point of failure</td></tr>
+<tr data-seg="29" data-seg-kind="table"><td>Traceability</td><td></td><td></td></tr>
+</tbody></table></div>
+<h2 data-seg="30" data-seg-kind="heading" id="actions">Typical hardening actions</h2>
+<ol>
+<li data-seg="31" data-seg-kind="list"><strong>Remove</strong> unnecessary users, groups, services, executables.</li>
+<li data-seg="32" data-seg-kind="list"><strong>Minimize the rights</strong> of users, groups, services, executables.</li>
+<li data-seg="33" data-seg-kind="list"><strong>Isolate</strong> services, users and resources via DAC permissions, MAC permissions, <strong>containers</strong>, <strong>virtualization</strong>.</li>
+<li data-seg="34" data-seg-kind="list"><strong>Protect critical executables</strong> by <strong>wrapping</strong>, to filter untrusted input.</li>
+<li data-seg="35" data-seg-kind="list"><strong>Protect critical services</strong> with <strong>firewalls and application proxies</strong>.</li>
+<li data-seg="36" data-seg-kind="list">Adopt proper <strong>patching, logging and auditing</strong> policies.</li>
+</ol>
+<h2 data-seg="37" data-seg-kind="heading" id="wrap">Wrapping</h2>
+<p data-seg="38" data-seg-kind="prose">A <strong>wrapper</strong> is software that <strong>filters a process's input before it reaches the process</strong>. The wrapper itself launches the protected process, which untrusted users must not be able to launch directly.</p>
+<ul>
+<li data-seg="39" data-seg-kind="list">It requires programming, typically in C.</li>
+<li data-seg="40" data-seg-kind="list">First consider standard alternatives: confinement and privilege minimization.</li>
+<li data-seg="41" data-seg-kind="list">Consider <strong><code>sudo</code></strong>, which is a sort of generic wrapper.</li>
+</ul>
+<h2 data-seg="42" data-seg-kind="heading" id="tools">Hardening tools</h2>
+<p data-seg="43" data-seg-kind="prose">Effective hardening is very hard to do manually, so automatic tools guide and suggest configurations:</p>
+<ul>
+<li data-seg="44" data-seg-kind="list"><strong>Lynis</strong> (Linux/Unix auditing: <code>lynis audit system</code>)</li>
+<li data-seg="45" data-seg-kind="list"><strong>Bastille</strong> (obsolete)</li>
+<li data-seg="46" data-seg-kind="list"><strong>MBSA</strong> (Microsoft Baseline Security Analyzer)</li>
+</ul>
+<h2 data-seg="47" data-seg-kind="heading" id="patch">Security patches</h2>
+<ul>
+<li data-seg="48" data-seg-kind="list">Kernel, system software and applications <strong>certainly</strong> contain security bugs. A bug becomes a problem only <strong>once its existence is discovered</strong>.</li>
+<li data-seg="49" data-seg-kind="list">Apply patches or upgrades. <strong>Timeliness relative to the announcement is fundamental</strong> (recall the <a href="02_vuln_software_intro.html#disclosure">vulnerability lifecycle</a>).</li>
+<li data-seg="50" data-seg-kind="list">The patch may be late. Meanwhile consider: <strong>shutting down the service</strong>, <strong>reducing privileges</strong>, <strong>wrapping</strong>.</li>
+<li data-seg="51" data-seg-kind="list"><strong>Open source</strong>: the patch is often faster to get, but needs recompilation, and preparing a binary package takes time and expertise.</li>
+<li data-seg="52" data-seg-kind="list"><strong>Proprietary</strong>: you can only rely on the vendor for a binary patch.</li>
+</ul>
+<h2 data-seg="53" data-seg-kind="heading" id="logs">Logging and log auditing</h2>
+<p data-seg="54" data-seg-kind="prose">Enable auditing mechanisms for continuous verification over time: <strong>log auditing</strong> tools (logwatch, lire, swatch, logsurf) and <strong>Intrusion Detection Systems</strong>.</p>
+<div class="box warn" data-seg="55" data-seg-kind="box"><b>Protect the logs</b>
+An attacker wants to be invisible, so <strong>logs are a typical target of tampering</strong>.
+</div>
+<p data-seg="56" data-seg-kind="prose">A good security policy should:</p>
+<ul>
+<li data-seg="57" data-seg-kind="list"><strong>protect log integrity</strong>: size monitoring, compression, rotation, <strong>consolidation on a log server</strong>, write protection (harden the log server);</li>
+<li data-seg="58" data-seg-kind="list">ensure all "interesting" events are logged (careful logging configuration);</li>
+<li data-seg="59" data-seg-kind="list">promptly communicate critical information to the admin, so they can react;</li>
+<li data-seg="60" data-seg-kind="list">perform <strong>log auditing</strong>.</li>
+</ul>
+<p data-seg="61" data-seg-kind="prose"><strong>Log auditing</strong> is the periodic review of logs to spot intrusion attempts. Doing it "by eye" is impossible, so automatic periodic reporting tools scan new lines since the last scan, e-mail a report, and handle several sources (web server, firewalls…). Example: <strong>logwatch</strong>.</p>
+<h2 data-seg="62" data-seg-kind="heading" id="siem">SIEM: Security Information and Event Management</h2>
+<p data-seg="63" data-seg-kind="prose">Log auditing is now part of integrated products called <strong>SIEMs</strong>, which provide:</p>
+<ul>
+<li data-seg="64" data-seg-kind="list">collection from very many sources (scalable),</li>
+<li data-seg="65" data-seg-kind="list">an <strong>event correlation engine</strong>,</li>
+<li data-seg="66" data-seg-kind="list">rule-based or statistical <strong>alarms</strong>,</li>
+<li data-seg="67" data-seg-kind="list">analysis tools (business intelligence),</li>
+<li data-seg="68" data-seg-kind="list">programmability,</li>
+<li data-seg="69" data-seg-kind="list">incident management.</li>
+</ul>
+<p data-seg="70" data-seg-kind="prose">Their acquisition and management cost is significant. <strong>MSSPs</strong> (Managed Security Service Providers) offer outsourced SIEM functionality. An open-source example: <strong>Wazuh</strong>.</p>
+<h2 data-seg="71" data-seg-kind="heading" id="checklist">Practical checklist (VA → hardening)</h2>
+<p data-seg="72" data-seg-kind="prose">Built from the manual VA tasks above and the <a href="14_unix_security.html">Linux security lab</a>:</p>
+<div class="tbl"><table>
+<thead><tr><th>Check (VA)</th><th>Command(s)</th><th>Fix (hardening)</th></tr></thead>
+<tbody>
+<tr data-seg="73" data-seg-kind="table"><td>Running services</td><td><code>systemctl list-units --type=service --state=running</code>, <code>ps aux</code></td><td><code>systemctl disable --now X</code> for unneeded services</td></tr>
+<tr data-seg="74" data-seg-kind="table"><td>Listening ports</td><td><code>ss -tulnp</code> / <code>netstat -tulnp</code></td><td>Stop the service or bind it to 127.0.0.1; firewall the rest</td></tr>
+<tr data-seg="75" data-seg-kind="table"><td>Users and groups</td><td><code>cat /etc/passwd</code>, <code>getent group sudo</code>, accounts with UID 0: <code>awk -F: '$3==0' /etc/passwd</code></td><td>Remove or lock unneeded accounts (<code>usermod -L</code>), clean up the sudo group</td></tr>
+<tr data-seg="76" data-seg-kind="table"><td>Password hygiene</td><td><code>sudo awk -F: '$2==""' /etc/shadow</code> (empty passwords), <code>chage -l</code></td><td>Set passwords and aging, enforce a policy via PAM</td></tr>
+<tr data-seg="77" data-seg-kind="table"><td>sudo rights</td><td><code>sudo cat /etc/sudoers /etc/sudoers.d/*</code>, <code>sudo -l -U user</code></td><td>Least privilege in sudoers, avoid NOPASSWD ALL</td></tr>
+<tr data-seg="78" data-seg-kind="table"><td>File permissions</td><td>suid/sgid: <code>find / -perm -4000</code>; world-writable: <code>find / -perm -o+w -type f</code>; sensitive files: <code>ls -l /etc/shadow</code></td><td><code>chmod</code>/<code>chown</code>; remove unnecessary suid bits (<code>chmod u-s</code>)</td></tr>
+<tr data-seg="79" data-seg-kind="table"><td>Service config</td><td><code>/etc/ssh/sshd_config</code> etc.</td><td><code>PermitRootLogin no</code>, <code>PasswordAuthentication no</code>; test, then reload</td></tr>
+<tr data-seg="80" data-seg-kind="table"><td>Firewall</td><td><code>iptables -L -n -v</code> / <code>nft list ruleset</code></td><td>Default DROP + allow only needed (see <a href="16_firewall.html">firewalls</a>)</td></tr>
+<tr data-seg="81" data-seg-kind="table"><td>Updates</td><td><code>apt list --upgradable</code></td><td><code>apt update &amp;&amp; apt upgrade</code></td></tr>
+<tr data-seg="82" data-seg-kind="table"><td>Logs</td><td><code>journalctl -u X</code>, <code>/var/log/auth.log</code></td><td>Make sure logging works and is protected</td></tr>
+</tbody></table></div>
+<h2 data-seg="83" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="84" data-seg-kind="quiz-q">Strengths and weaknesses of automatic VA?</summary><div data-seg="85" data-seg-kind="quiz-a">Strengths: cheap, automated, periodic, good for well-known vulnerabilities and typical misconfigurations. Weakness: ineffective for custom software and unknown vulnerabilities.</div></details>
+<details><summary data-seg="86" data-seg-kind="quiz-q">Why are well-known vulnerabilities the biggest danger?</summary><div data-seg="87" data-seg-kind="quiz-a">Their exploits are publicly known and easy to use.</div></details>
+<details><summary data-seg="88" data-seg-kind="quiz-q">Define hardening in one sentence.</summary><div data-seg="89" data-seg-kind="quiz-a">Reducing a system's attack surface to fix the risks found by vulnerability assessment.</div></details>
+<details><summary data-seg="90" data-seg-kind="quiz-q">List four typical hardening actions.</summary><div data-seg="91" data-seg-kind="quiz-a">Remove unnecessary users/services/executables; minimize rights; isolate (DAC, MAC, containers, VMs); wrap critical executables; firewall and proxy critical services; patching, logging, auditing.</div></details>
+<details><summary data-seg="92" data-seg-kind="quiz-q">What is a wrapper and what's a generic one?</summary><div data-seg="93" data-seg-kind="quiz-a">A program that filters input before launching the protected process. sudo is a generic wrapper.</div></details>
+<details><summary data-seg="94" data-seg-kind="quiz-q">What do you do when a patch isn't available yet?</summary><div data-seg="95" data-seg-kind="quiz-a">Shut down the service, reduce its privileges, or wrap it.</div></details>
+<details><summary data-seg="96" data-seg-kind="quiz-q">Why consolidate logs on a separate log server?</summary><div data-seg="97" data-seg-kind="quiz-a">Attackers tamper with local logs to hide. A hardened, write-protected remote log server preserves integrity.</div></details>
+<details><summary data-seg="98" data-seg-kind="quiz-q">What does a SIEM add over plain log auditing?</summary><div data-seg="99" data-seg-kind="quiz-a">Multi-source scalable collection, event correlation, rule or statistical alarms, analytics, programmability, incident management.</div></details>
+</div>
+<div class="pager"><a href="14_unix_security.html"><small>← Previous</small>Unix/Linux security</a><a href="16_firewall.html"><small>Next →</small>Firewalls &amp; netfilter</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/15_hardening.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

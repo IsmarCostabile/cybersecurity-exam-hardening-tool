@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Unix &amp; Linux Security</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#cred">Process credentials</a></li>
+<li><a href="#priv">Privileged vs unprivileged</a></li>
+<li><a href="#fs">Filesystem model</a></li>
+<li><a href="#perm">Permissions &amp; chmod</a></li>
+<li><a href="#algo">Access control algorithm</a></li>
+<li><a href="#ops">Required permissions per op</a></li>
+<li><a href="#suid">suid / sgid</a></li>
+<li><a href="#lab">Lab: services (systemd)</a></li>
+<li><a href="#users">Lab: login, passwd, shadow</a></li>
+<li><a href="#pam">Lab: PAM &amp; sudo</a></li>
+<li><a href="#logs">Lab: logging, SSH, ports</a></li>
+<li><a href="#cheat">Command cheat-sheet</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 09 + Lab 06 · System security</div>
+<h1>Unix/Linux access control &amp; Linux security basics</h1>
+<div class="src">Sources: <code>072_systemSecurityUnix.pdf</code> (19), <code>06_Linux-Security-Base.pdf</code> (28 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+In Unix the access-control subject is a <strong>process</strong>, identified by its credentials (<strong>UID/EUID, GID/EGID, supplementary groups</strong>). The <em>effective</em> IDs are used for access control. <strong>EUID=0</strong> (root) is unrestricted; other processes are limited.
+<ul>
+<li>Files have <strong>rwx</strong> for <strong>user/group/others</strong>, plus <strong>suid/sgid/sticky</strong>.</li>
+<li>The algorithm picks <strong>exactly one triplet</strong>: user if the UID matches, else group, else others. You need <strong>x on every directory</strong> in the path.</li>
+<li><strong>suid/sgid</strong> executables run with the <em>owner's</em> EUID/EGID (e.g. <code>passwd</code>, <code>ping</code>).</li>
+<li>Lab essentials: <strong>systemd/systemctl</strong>, <code>/etc/passwd</code> (world-readable) vs <code>/etc/shadow</code> (root-only, <code>$id$salt$hash</code>), <strong>PAM</strong>, <strong>sudo/sudoers</strong>, <strong>journald</strong> and <code>/var/log</code>, SSH (prefer keys), and binding ports to the right address (<code>netstat -tulnp</code>).</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="cred">Unix process credentials</h2>
+<p data-seg="3" data-seg-kind="prose">Processes access resources through the kernel (system calls), and the kernel does the access control. The <strong>subject</strong> is a <strong>process</strong>, identified by its credentials:</p>
+<div class="tbl"><table>
+<thead><tr><th>Credential</th><th>Used for</th></tr></thead>
+<tbody>
+<tr data-seg="4" data-seg-kind="table"><td><strong>UID</strong> (real user ID)</td><td>Tracking <em>who launched</em> the process (e.g. shown by <code>ps</code>)</td></tr>
+<tr data-seg="5" data-seg-kind="table"><td><strong>EUID</strong> (effective UID)</td><td><strong>Access control</strong></td></tr>
+<tr data-seg="6" data-seg-kind="table"><td><strong>GID</strong> (real primary group)</td><td>Tracking</td></tr>
+<tr data-seg="7" data-seg-kind="table"><td><strong>EGID</strong> (effective primary group)</td><td>Access control, and the group assigned to <strong>newly created files</strong></td></tr>
+<tr data-seg="8" data-seg-kind="table"><td><strong>Supplementary groups</strong></td><td>Access control</td></tr>
+</tbody></table></div>
+<p data-seg="9" data-seg-kind="prose">For almost all processes UID=EUID and GID=EGID. The exception is suid/sgid programs.</p>
+<h2 data-seg="10" data-seg-kind="heading" id="priv">Privileged vs. unprivileged processes</h2>
+<p data-seg="11" data-seg-kind="prose"><strong>Privileged</strong>: EUID = 0 ("runs as root"), and the kernel doesn't restrict it. <strong>Unprivileged</strong>: EUID ≠ 0, and only some operations are allowed.</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Unprivileged (EUID ≠ 0)</th><th>Privileged (EUID = 0)</th></tr></thead>
+<tbody>
+<tr data-seg="12" data-seg-kind="table"><td>Filesystem</td><td>Create/delete files (links) according to <strong>directory</strong> permissions; open files according to <strong>file</strong> permissions. Once a file is open, operations are checked only against the <strong>open mode</strong>, not the file permissions. Change permissions and owner of <em>own</em> files.</td><td>No limits; change permissions and owner of <em>any</em> file</td></tr>
+<tr data-seg="13" data-seg-kind="table"><td>Network</td><td>Regular sockets (TCP, UDP, Unix); <strong>no raw sockets</strong> (so traditionally no <code>ping</code>); bind <strong>ports ≥ 1024</strong></td><td>Any socket, raw included; bind <strong>well-known ports &lt; 1024</strong>; configure interfaces and routing; promiscuous mode; craft arbitrary packets</td></tr>
+<tr data-seg="14" data-seg-kind="table"><td>Processes</td><td><code>kill</code> (all signals) and <code>ptrace</code> on processes of the <strong>same user</strong>, possibly further restricted (e.g. ptrace only on children, the Yama LSM)</td><td>Any signal, any ptrace, <code>renice</code>, <strong>change credentials</strong> (needed for login)</td></tr>
+<tr data-seg="15" data-seg-kind="table"><td>Misc</td><td>—</td><td>(u)mount, quota, swap, reboot, shutdown, chroot, kernel modules, system clock</td></tr>
+</tbody></table></div>
+<h2 data-seg="16" data-seg-kind="heading" id="fs">The Unix filesystem model</h2>
+<ul>
+<li data-seg="17" data-seg-kind="list">An <strong>inode</strong> holds the content (as a nameless byte sequence, stored in blocks), the <strong>permissions</strong>, the owner UID/GID, and timestamps: <em>access time</em>, <em>modify time</em> (content), <em>change time</em> (inode).</li>
+<li data-seg="18" data-seg-kind="list"><strong>Names are hardlinks</strong>: directory entries pointing to inodes. A file can have many hardlinks; a directory only one (except <code>.</code> and <code>..</code>, which are hardlinks too).</li>
+<li data-seg="19" data-seg-kind="list"><code>link(src, dest)</code> (shell <code>ln src dest</code>) creates a hardlink to the same inode. <code>unlink(x)</code> (shell <code>rm x</code>) removes a hardlink. The <strong>inode is deleted when no hardlink points to it</strong>.</li>
+</ul>
+<div class="box tip" data-seg="20" data-seg-kind="box"><b>Consequence</b>Deleting a file means modifying the <em>directory</em> (removing a name), so it needs <strong>w on the directory</strong>, not on the file.</div>
+<h2 data-seg="21" data-seg-kind="heading" id="perm">Permissions and chmod</h2>
+<ul>
+<li data-seg="22" data-seg-kind="list">On <strong>files</strong>: read (r), write (w), execute (x).</li>
+<li data-seg="23" data-seg-kind="list">On <strong>directories</strong>: read (r) = list names; write (w) = create/delete entries; <strong>search (x)</strong> = traverse/access entries by name.</li>
+<li data-seg="24" data-seg-kind="list">Three triplets: <strong>user</strong> (owner), <strong>group</strong>, <strong>others</strong>, plus three special bits: <strong>suid</strong>, <strong>sgid</strong>, <strong>sticky</strong>.</li>
+</ul>
+<pre data-seg="25" data-seg-kind="code"><code> su sg st | r w x | r w x | r w x
+ special  |  user | group | others
+
+chmod ug+rw pippo.txt    <span class="c"># add read+write for user and group</span>
+chmod o-x   pippo.txt    <span class="c"># remove execute for others</span>
+chmod ug=r  pippo.txt    <span class="c"># set exactly r for user and group (clear the rest)</span>
+chmod 660   pippo.txt    <span class="c"># octal: rw- rw- ---   (r=4, w=2, x=1)</span>
+chmod 4755  prog         <span class="c"># suid + rwxr-xr-x    (suid=4, sgid=2, sticky=1)</span></code></pre>
+<h2 data-seg="26" data-seg-kind="heading" id="algo">The access control algorithm</h2>
+<p data-seg="27" data-seg-kind="prose">The syscalls <code>open</code>/<code>opendir</code> take a <strong>pathname</strong>, and each name in it has an inode with permissions.</p>
+<div class="box def" data-seg="28" data-seg-kind="box"><b>Rule 1: search permission</b>
+<strong>Every</strong> operation requires <strong>x (search) on every directory named in every pathname</strong> passed as a parameter, including the current directory for relative paths. Each operation then also requires its specific permissions.
+</div>
+<div class="box def" data-seg="29" data-seg-kind="box"><b>Rule 2: triplet selection (only ONE triplet is used)</b>
+Input: process EUID, EGID, supplementary groups; resource UID, GID, permissions.
+<ol>
+<li>If resource UID = process EUID → use <strong>only</strong> the <strong>user</strong> triplet.</li>
+<li>Else, if resource GID = process EGID or is in its supplementary groups → use <strong>only</strong> the <strong>group</strong> triplet.</li>
+<li>Else → use <strong>only</strong> the <strong>others</strong> triplet.</li>
+</ol>
+</div>
+<div class="box warn" data-seg="30" data-seg-kind="box"><b>Classic trick question</b>
+A file with mode <code>---rwxrwx</code> owned by alice: alice <strong>cannot</strong> read it, even though "group" and "others" can. The user triplet is selected and there's no fallback. (She can still <code>chmod</code> it, since she's the owner.)
+</div>
+<h2 data-seg="31" data-seg-kind="heading" id="ops">Specific permissions required (unprivileged processes)</h2>
+<div class="tbl"><table>
+<thead><tr><th>Operation</th><th>Required (plus x on all path directories)</th></tr></thead>
+<tbody>
+<tr data-seg="32" data-seg-kind="table"><td>open + create</td><td><strong>w on the directory</strong>. The new file's mode comes from the open parameter and the <code>umask</code>.</td></tr>
+<tr data-seg="33" data-seg-kind="table"><td>open for read</td><td>r on the file</td></tr>
+<tr data-seg="34" data-seg-kind="table"><td>open for write / append / truncate</td><td>w on the file</td></tr>
+<tr data-seg="35" data-seg-kind="table"><td>execute</td><td>x on the file</td></tr>
+<tr data-seg="36" data-seg-kind="table"><td>link</td><td>w on the destination directory</td></tr>
+<tr data-seg="37" data-seg-kind="table"><td>unlink (rm)</td><td><strong>w on the directory</strong></td></tr>
+<tr data-seg="38" data-seg-kind="table"><td>chmod, chown</td><td>process EUID = inode UID (owner)</td></tr>
+<tr data-seg="39" data-seg-kind="table"><td>stat</td><td>— (only path search)</td></tr>
+<tr data-seg="40" data-seg-kind="table"><td>mkdir, rmdir</td><td>w on the parent directory</td></tr>
+<tr data-seg="41" data-seg-kind="table"><td>readdir</td><td>r on the directory</td></tr>
+</tbody></table></div>
+<p data-seg="42" data-seg-kind="prose"><strong>Privileged processes</strong>: no permissions required.</p>
+<p data-seg="43" data-seg-kind="prose">(Not on the slides, but useful: the <strong>sticky bit</strong> on a directory such as <code>/tmp</code> (<code>drwxrwxrwt</code>) restricts unlink so that only the file's owner can delete it, even though everyone has w on the directory.)</p>
+<h2 data-seg="44" data-seg-kind="heading" id="suid">Least privilege, suid and sgid</h2>
+<p data-seg="45" data-seg-kind="prose">The standard rights system has <strong>limited expressiveness</strong>, so least privilege is hard to achieve with it alone. Alternatives:</p>
+<ul>
+<li data-seg="46" data-seg-kind="list">MAC frameworks: <strong>SELinux, AppArmor</strong>.</li>
+<li data-seg="47" data-seg-kind="list"><strong>Delegate</strong> access to another process that checks the rights (see <a href="12_models.html#deleg">delegation</a>):
+    <ul><li>a privileged server + protocol (common in Windows),</li>
+<li>a process launched via <code>sudo</code>, properly configured,</li>
+<li>an executable with the <strong>suid or sgid</strong> bit set.</li></ul>
+</li>
+</ul>
+<h3 data-seg="48" data-seg-kind="heading">Set-user-ID (suid)</h3>
+<p data-seg="49" data-seg-kind="prose">Many commands need root rights but must be runnable by ordinary users: <code>ping</code>, <code>sudo</code>, <code>passwd</code>… An executable with the suid bit runs with <strong>EUID = the file's owner</strong>, regardless of who launched it. UID stays that of the caller.</p>
+<pre data-seg="50" data-seg-kind="code"><code>$ ls -l /bin/ping
+-rw<span class="k">s</span>r-xr-x 1 root root 30764 Dec 22 2003 ping      <span class="c"># 's' in the user-x position</span></code></pre>
+<h3 data-seg="51" data-seg-kind="heading">Set-group-ID (sgid)</h3>
+<p data-seg="52" data-seg-kind="prose">The same, for the EGID:</p>
+<pre data-seg="53" data-seg-kind="code"><code>-rwxr-<span class="k">s</span>r-x 1 root tty     /usr/bin/wall
+-rwxr-<span class="k">s</span>r-x 1 root crontab /usr/bin/crontab</code></pre>
+<p data-seg="54" data-seg-kind="prose">suid/sgid don't necessarily mean "become root": a dedicated user or group that owns just the needed files can be enough (e.g. group <code>tty</code> for <code>wall</code>). That's <strong>least privilege</strong> and increases security.</p>
+<div class="box warn" data-seg="55" data-seg-kind="box"><b>Security note</b>A suid-root program processes <em>untrusted input</em> from the invoking user. Any bug in it (e.g. a buffer overflow) means privilege escalation to root. Finding suid binaries is a standard step in vulnerability assessment: <code>find / -perm -4000 -type f 2&gt;/dev/null</code>.</div>
+<h2 data-seg="56" data-seg-kind="heading" id="lab">Lab: services with systemd</h2>
+<p data-seg="57" data-seg-kind="prose"><strong>systemd</strong> is the init system: it bootstraps user space and manages system and user services. Earlier systems used SysV init and upstart. <code>systemctl</code> controls it:</p>
+<pre data-seg="58" data-seg-kind="code"><code>systemctl                       <span class="c"># overview: all units and their state</span>
+systemctl status  ssh           <span class="c"># state of a unit</span>
+systemctl start|stop|restart ssh
+systemctl enable|disable ssh    <span class="c"># start (or not) at boot</span>
+systemctl reload ssh            <span class="c"># re-read config without interruption (if supported)</span></code></pre>
+<ul>
+<li data-seg="59" data-seg-kind="list"><strong>Unit files</strong>: <code>/lib/systemd/system/</code> holds package <strong>defaults</strong> (<strong>never modify these</strong>); <code>/etc/systemd/system/</code> holds editable copies and overrides. A unit file describes environment, start/stop commands, dependencies…</li>
+<li data-seg="60" data-seg-kind="list"><strong>Service configs</strong> are usually in <code>/etc/&lt;service&gt;/</code>. Otherwise look at the unit file or the process command line (<code>ps aux | grep PID</code>). Configs often <em>include</em> <code>*.d/</code> directories.</li>
+<li data-seg="61" data-seg-kind="list"><strong>Changing a config never applies immediately.</strong> The procedure: edit → <strong>test the syntax</strong> (e.g. <code>sshd -t</code>, <code>nginx -t</code>) → <strong>reload/restart</strong>.</li>
+</ul>
+<h3 data-seg="62" data-seg-kind="heading">Default filesystem permissions (rules of thumb)</h3>
+<ul>
+<li data-seg="63" data-seg-kind="list"><code>/etc</code> is <strong>readable by everyone</strong> (users need to know service configs to interact with them) but <strong>writable only by root</strong>. If a user could change a config they could easily become root, since services run as root. The same applies to binaries.</li>
+<li data-seg="64" data-seg-kind="list"><strong>Home directories are not accessible by other users</strong>, for privacy and security.</li>
+</ul>
+<h2 data-seg="65" data-seg-kind="heading" id="users">Lab: login and the user database</h2>
+<p data-seg="66" data-seg-kind="prose">Login has four phases:</p>
+<ol>
+<li data-seg="67" data-seg-kind="list">ask for credentials (e.g. username + password);</li>
+<li data-seg="68" data-seg-kind="list">check them against the database;</li>
+<li data-seg="69" data-seg-kind="list"><strong>change user and group</strong> to the logged-in user (<code>setreuid()</code> + <code>setregid()</code>), which requires privilege;</li>
+<li data-seg="70" data-seg-kind="list"><code>execve</code> the shell (or desktop environment).</li>
+</ol>
+<div class="tbl"><table>
+<thead><tr><th>File</th><th>Contents</th><th>Permissions</th></tr></thead>
+<tbody>
+<tr data-seg="71" data-seg-kind="table"><td><code>/etc/passwd</code></td><td>User accounts and attributes</td><td><strong>World-readable</strong></td></tr>
+<tr data-seg="72" data-seg-kind="table"><td><code>/etc/group</code></td><td>Group definitions + member lists</td><td>World-readable</td></tr>
+<tr data-seg="73" data-seg-kind="table"><td><code>/etc/shadow</code></td><td><strong>Password hashes</strong> + aging info</td><td><strong>Root only</strong></td></tr>
+</tbody></table></div>
+<h3 data-seg="74" data-seg-kind="heading"><code>/etc/passwd</code> fields</h3>
+<pre data-seg="75" data-seg-kind="code"><code>username:x:1001:1001:User Name,,,:/home/username:/bin/bash
+ login  │  UID  GID   GECOS        home dir       shell
+        └─ "x": the password moved to shadow (field kept for compatibility)</code></pre>
+<p data-seg="76" data-seg-kind="prose">root has <strong>UID = 0</strong>.</p>
+<h3 data-seg="77" data-seg-kind="heading"><code>/etc/shadow</code> fields</h3>
+<pre data-seg="78" data-seg-kind="code"><code>username:$1$saltsalt$encryptedpassword:17958:0:99999:7:::
+ login   │ $id$salt$hash              │    │   │    │ └ warn days before expiry
+         │                            │    │   │    └── max days (must change after)
+         │                            │    │   └─────── min days (before change allowed)
+         │                            │    └─────────── last change (days since 1/1/1970)
+         └ id = algorithm (1=MD5, 5=SHA-256, 6=SHA-512, y=yescrypt)
+then: days after expiry until disabled · account expiry date · reserved</code></pre>
+<p data-seg="79" data-seg-kind="prose">The <strong>salt</strong> is a random, unique value combined with the password before hashing, which defeats rainbow tables (see <a href="13_system_security.html#protect">offline attacks</a>).</p>
+<p data-seg="80" data-seg-kind="prose"><strong>Don't edit passwd/shadow by hand</strong>: the format is rigid, and a small error can lock everyone out. Use <code>useradd/adduser</code>, <code>userdel/deluser</code>, <code>usermod</code>, <code>passwd</code>.</p>
+<h2 data-seg="81" data-seg-kind="heading" id="pam">Lab: PAM and sudo</h2>
+<h3 data-seg="82" data-seg-kind="heading">Pluggable Authentication Modules (PAM)</h3>
+<p data-seg="83" data-seg-kind="prose">Many programs need authentication (login, su, sudo, ssh, cron, passwd, screensavers, samba, mysql, apache…), and there are many methods (local files, RADIUS, LDAP, Active Directory, tokens, biometrics…). It's impractical for every program to support every method, so <strong>PAM</strong> decouples them:</p>
+<ul>
+<li data-seg="84" data-seg-kind="list">integrates many authentication methods <strong>without modifying applications</strong>;</li>
+<li data-seg="85" data-seg-kind="list">per-application configuration in <code>/etc/pam.d/&lt;app&gt;</code>;</li>
+<li data-seg="86" data-seg-kind="list">no coding skills needed; supports <strong>multi-factor</strong>; methods can be enabled or disabled dynamically.</li>
+</ul>
+<pre data-seg="87" data-seg-kind="code"><code><span class="c"># /etc/pam.d/login</span>
+auth     requisite pam_securetty.so     <span class="c"># root only from secure ttys; fail immediately</span>
+auth     required  pam_nologin.so       <span class="c"># deny if /etc/nologin exists</span>
+auth     required  pam_env.so
+auth     required  pam_unix.so nullok   <span class="c"># check /etc/shadow (nullok: allow empty pw)</span>
+account  required  pam_unix.so          <span class="c"># account/password expiry</span>
+session  required  pam_unix.so
+session  optional  pam_lastlog.so       <span class="c"># show last login</span></code></pre>
+<p data-seg="88" data-seg-kind="prose">Module types: <code>auth</code> (verify identity), <code>account</code> (is access allowed: expiry, time…), <code>password</code> (changing credentials), <code>session</code> (setup and teardown). Control flags: <code>required</code> (must succeed, keep evaluating), <code>requisite</code> (must succeed, fail immediately), <code>sufficient</code>, <code>optional</code>.</p>
+<h3 data-seg="89" data-seg-kind="heading">sudo and <code>/etc/sudoers</code></h3>
+<ul>
+<li data-seg="90" data-seg-kind="list">Logging in as root is discouraged. Often root has <strong>no password set</strong>, so direct login is impossible.</li>
+<li data-seg="91" data-seg-kind="list">Best practice is <code>sudo</code>: every privileged access is <strong>logged</strong> (accountability) and single users can be <strong>limited</strong>.</li>
+<li data-seg="92" data-seg-kind="list"><code>/etc/sudoers</code> (edit it with <code>visudo</code>) allows fine-grained rules: e.g. some users with no password, some users allowed only certain commands.</li>
+</ul>
+<pre data-seg="93" data-seg-kind="code"><code>alice   ALL=(ALL:ALL) ALL                       <span class="c"># alice: any command as anyone</span>
+bob     ALL=(root) NOPASSWD: /usr/bin/systemctl restart nginx</code></pre>
+<h2 data-seg="94" data-seg-kind="heading" id="logs">Lab: logging, SSH, open ports</h2>
+<h3 data-seg="95" data-seg-kind="heading">Logging</h3>
+<ul>
+<li data-seg="96" data-seg-kind="list">Two ways: <strong>direct file logging</strong> or <strong>journald</strong>. Historically it was <strong>syslog</strong>.</li>
+<li data-seg="97" data-seg-kind="list">Logs grow fast: <strong>logrotate</strong> archives and compresses old logs. Inspect them with <code>head</code>, <code>tail</code>, <code>grep</code>, <code>less</code>, not by opening huge files.</li>
+<li data-seg="98" data-seg-kind="list"><strong>journald</strong>: a systemd component that captures the <strong>stdout/stderr of all services</strong> plus the kernel. Query it with <code>journalctl -u &lt;unit&gt;</code> (add <code>-f</code> to follow, <code>-b</code> for this boot).</li>
+<li data-seg="99" data-seg-kind="list"><strong>File logging</strong>: usually in <code>/var/log/</code>, but programs can write wherever they have permission (often set in the service config).</li>
+</ul>
+<h3 data-seg="100" data-seg-kind="heading">SSH</h3>
+<ul>
+<li data-seg="101" data-seg-kind="list">The SSH daemon (<code>sshd</code>, <strong>port 22</strong>) provides encrypted remote administration and file transfer over insecure networks, with confidentiality and integrity.</li>
+<li data-seg="102" data-seg-kind="list">Authentication by password, public key, or other mechanisms. <strong>Password authentication is on by default but weak</strong> (passwords are much shorter than keys), so prefer <strong>public-key</strong> authentication (<code>PasswordAuthentication no</code> in <code>sshd_config</code>).</li>
+</ul>
+<h3 data-seg="103" data-seg-kind="heading">Open ports</h3>
+<ul>
+<li data-seg="104" data-seg-kind="list">Network ports are the <strong>main entry points</strong> for attacks. Close unnecessary ones <strong>even with a firewall</strong>, since firewalls can be bypassed (defence in depth).</li>
+<li data-seg="105" data-seg-kind="list"><strong>Bind to the right address</strong>: <code>0.0.0.0</code> (all interfaces) is poor practice unless needed; <code>127.0.0.1</code> (loopback) restricts the service to the local machine.</li>
+<li data-seg="106" data-seg-kind="list">Check with <code>netstat -tulnp</code> (or <code>ss -tulnp</code>): TCP, UDP, listening, numeric, with process.</li>
+</ul>
+<h2 data-seg="107" data-seg-kind="heading" id="cheat">Command cheat-sheet (practical exam)</h2>
+<pre data-seg="108" data-seg-kind="code"><code>id; whoami; groups                         <span class="c"># current credentials</span>
+ls -l file; ls -ld dir; stat file          <span class="c"># permissions, owner, inode</span>
+chmod 640 f; chown user:group f; umask
+find / -perm -4000 -type f 2&gt;/dev/null     <span class="c"># suid files</span>
+find / -perm -2000 -type f 2&gt;/dev/null     <span class="c"># sgid files</span>
+find / -perm -o+w -type f 2&gt;/dev/null      <span class="c"># world-writable files</span>
+getent passwd; cat /etc/group; sudo cat /etc/shadow
+useradd/adduser, usermod -aG grp user, userdel, passwd user, chage -l user
+sudo -l                                    <span class="c"># what can I run with sudo?</span>
+systemctl list-units --type=service --state=running
+systemctl status|restart|enable|disable SERVICE
+journalctl -u SERVICE -e; tail -f /var/log/auth.log
+ss -tulnp  /  netstat -tulnp               <span class="c"># listening ports + processes</span>
+ps aux; ps -ef --forest</code></pre>
+<h2 data-seg="109" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="110" data-seg-kind="quiz-q">What's the difference between UID and EUID?</summary><div data-seg="111" data-seg-kind="quiz-a">UID (real) records who launched the process; EUID (effective) is used for access control. They differ for suid programs.</div></details>
+<details><summary data-seg="112" data-seg-kind="quiz-q">Can an unprivileged process bind port 80? Use raw sockets?</summary><div data-seg="113" data-seg-kind="quiz-a">No to both: ports &lt; 1024 and raw sockets need root (or specific Linux capabilities).</div></details>
+<details><summary data-seg="114" data-seg-kind="quiz-q">Which permissions are needed to delete <code>/home/a/docs/f.txt</code>?</summary><div data-seg="115" data-seg-kind="quiz-a">x on /, /home, /home/a, /home/a/docs, plus w on /home/a/docs. No permission on f.txt itself is needed (barring the sticky bit).</div></details>
+<details><summary data-seg="116" data-seg-kind="quiz-q">File mode <code>-r--rw-rw-</code> owned by bob, group staff; bob is in staff. Can bob write?</summary><div data-seg="117" data-seg-kind="quiz-a">No. The UID matches, so only the user triplet (r--) is used.</div></details>
+<details><summary data-seg="118" data-seg-kind="quiz-q">What does the suid bit do? Give two examples.</summary><div data-seg="119" data-seg-kind="quiz-a">The executable runs with EUID = the file owner. Examples: passwd, ping, sudo (owned by root).</div></details>
+<details><summary data-seg="120" data-seg-kind="quiz-q">Why use sgid with a dedicated group instead of suid root?</summary><div data-seg="121" data-seg-kind="quiz-a">Least privilege: the program gets only the rights of that group (e.g. tty for wall), so a compromise doesn't yield root.</div></details>
+<details><summary data-seg="122" data-seg-kind="quiz-q">Why is /etc/passwd world-readable but /etc/shadow not?</summary><div data-seg="123" data-seg-kind="quiz-a">Many programs need to map UIDs to names (passwd), but hashes must be protected from offline cracking (shadow).</div></details>
+<details><summary data-seg="124" data-seg-kind="quiz-q">What does <code>$6$abc$xyz</code> in shadow mean?</summary><div data-seg="125" data-seg-kind="quiz-a">Algorithm 6 (SHA-512 crypt), salt "abc", hash "xyz".</div></details>
+<details><summary data-seg="126" data-seg-kind="quiz-q">What problem does PAM solve?</summary><div data-seg="127" data-seg-kind="quiz-a">It decouples applications from authentication methods: configure methods per app in /etc/pam.d without modifying the apps; it supports MFA.</div></details>
+<details><summary data-seg="128" data-seg-kind="quiz-q">Why prefer sudo to logging in as root?</summary><div data-seg="129" data-seg-kind="quiz-a">Accountability (each privileged action is logged per user) and fine-grained limits on what each user may do.</div></details>
+<details><summary data-seg="130" data-seg-kind="quiz-q">What's wrong with a database listening on 0.0.0.0?</summary><div data-seg="131" data-seg-kind="quiz-a">It's reachable on all interfaces, including external ones. If only local apps need it, bind to 127.0.0.1.</div></details>
+</div>
+<div class="pager"><a href="13_system_security.html"><small>← Previous</small>System security &amp; authentication</a><a href="15_hardening.html"><small>Next →</small>Vulnerability assessment &amp; hardening</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/14_unix_security.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>XSS &amp; CSRF</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#sop">Same-Origin Policy</a></li>
+<li><a href="#xss">XSS</a></li>
+<li><a href="#reflected">Reflected</a></li>
+<li><a href="#stored">Stored</a></li>
+<li><a href="#dom">DOM-based</a></li>
+<li><a href="#xssfix">Preventing XSS</a></li>
+<li><a href="#csrf">CSRF</a></li>
+<li><a href="#csrffix">CSRF mitigations</a></li>
+<li><a href="#samesite">SameSite cookies</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lab 05 · Web security in practice</div>
+<h1>Cross-site scripting (XSS) &amp; cross-site request forgery (CSRF)</h1>
+<div class="src">Source: <code>05_XSS_CSRF.pdf</code> (32 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+Both are <strong>client-side</strong>: the bug is in the web app, but the attack runs in the <em>victim's browser</em>.
+<ul>
+<li><strong>XSS</strong> = injecting JavaScript into a page of the target site. It runs <em>with that site's origin</em>, so it can read cookies and page content and act as the victim.
+  <ul><li><strong>Reflected</strong>: input echoed back; the victim must click a link.</li>
+<li><strong>Stored</strong>: input saved (e.g. in the DB) and shown to everyone; no link needed.</li>
+<li><strong>DOM</strong>: client-side JS uses input unsafely.</li></ul>
+  Fix: <strong>HTML-encode output</strong> (<code>&lt;</code>→<code>&amp;lt;</code>), ideally automatically via <strong>templates</strong>.</li>
+<li><strong>CSRF</strong> = another site makes the victim's browser send an <em>authenticated</em> request to a trusted site. Fix: <strong>anti-CSRF random token</strong> in the session (protected by SOP) and <strong>SameSite cookies</strong> (default <em>Lax</em>).</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="sop">Background: Same-Origin Policy (SOP)</h2>
+<p data-seg="3" data-seg-kind="prose">An <strong>origin</strong> is the triple <em>(scheme, host, port)</em>, e.g. <code>https://bank.site:443</code>. The browser's <strong>Same-Origin Policy</strong> lets a script read data (DOM, responses) only from <strong>its own origin</strong>. A page on <code>evil.com</code> can <em>send</em> requests to <code>bank.site</code> (forms, images), but it <strong>cannot read</strong> the responses or <code>bank.site</code>'s pages.</p>
+<p data-seg="4" data-seg-kind="prose">This explains both attacks:</p>
+<ul>
+<li data-seg="5" data-seg-kind="list"><strong>XSS</strong> gets <em>around</em> SOP by running the attacker's code <em>inside</em> the target origin.</li>
+<li data-seg="6" data-seg-kind="list"><strong>CSRF</strong> doesn't need to read anything. It only needs to <em>send</em> a request, which SOP allows, and the browser automatically attaches cookies.</li>
+</ul>
+<h2 data-seg="7" data-seg-kind="heading" id="xss">Cross-site scripting</h2>
+<p data-seg="8" data-seg-kind="prose">An XSS is an <strong>injection of JavaScript code inside a page</strong>. If attacker JS runs in the victim's page, the attacker can:</p>
+<ul>
+<li data-seg="9" data-seg-kind="list"><strong>steal session cookies</strong> and log in as the victim (unless the cookie is <code>HttpOnly</code>),</li>
+<li data-seg="10" data-seg-kind="list"><strong>steal information</strong> shown in pages,</li>
+<li data-seg="11" data-seg-kind="list"><strong>perform actions on behalf of the victim</strong>.</li>
+</ul>
+<p data-seg="12" data-seg-kind="prose">XSS is a kind of <strong>code injection</strong> (the interpreter is the victim's browser). It happens in two ways:</p>
+<ul>
+<li data-seg="13" data-seg-kind="list">the <strong>backend reflects unsafe user input</strong> into the output page without sanitization (reflected and stored XSS),</li>
+<li data-seg="14" data-seg-kind="list">a generated page's <strong>client-side code unsafely uses external input</strong> (DOM XSS).</li>
+</ul>
+<h2 data-seg="15" data-seg-kind="heading" id="reflected">Reflected XSS</h2>
+<p data-seg="16" data-seg-kind="prose">This is the most common type. The content of some HTTP variable is <strong>reflected (echoed)</strong> in the response without sanitization.</p>
+<pre data-seg="17" data-seg-kind="code"><code>&lt;?php echo 'hello ' . $_GET['name']; ?&gt;      <span class="c">// hello.php on foo.bar</span>
+
+http://foo.bar/hello.php?name=baz
+  → hello baz
+http://foo.bar/hello.php?name=<span class="r">&lt;script&gt;alert(1)&lt;/script&gt;</span>
+  → hello &lt;script&gt;alert(1)&lt;/script&gt;        <span class="c">// browser executes it: pop-up "1"</span></code></pre>
+<p data-seg="18" data-seg-kind="prose">The attacker has to <strong>get the victim to open the crafted link</strong>, which matches the <a href="03_web_http.html#websec">rule of thumb</a> for client-side vulnerabilities. <code>alert(1)</code> is the standard harmless <em>proof</em> that JS executes.</p>
+<h2 data-seg="19" data-seg-kind="heading" id="stored">Stored XSS</h2>
+<p data-seg="20" data-seg-kind="prose">Data <strong>stored</strong> by the site (e.g. in a database) is later output without sanitization. Typical example: a <strong>blog comment section</strong>. A malicious comment attacks <strong>every visitor</strong> of that page.</p>
+<p data-seg="21" data-seg-kind="prose">No user interaction is needed: the attacker doesn't send any link and just waits for victims to visit the compromised page. That makes it generally <strong>more dangerous</strong> than reflected XSS.</p>
+<h2 data-seg="22" data-seg-kind="heading" id="dom">DOM-based XSS</h2>
+<p data-seg="23" data-seg-kind="prose">The server response may be perfectly safe, but <strong>client-side JavaScript</strong> takes external input (e.g. <code>location.hash</code>, <code>location.search</code>) and inserts it unsafely into the page (e.g. <code>element.innerHTML = …</code>). The payload never needs to pass through server-side code.</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Reflected</th><th>Stored</th><th>DOM</th></tr></thead>
+<tbody>
+<tr data-seg="24" data-seg-kind="table"><td>Where the payload lives</td><td>In the request (URL/param)</td><td>Server storage (DB)</td><td>Client-side source (URL fragment…)</td></tr>
+<tr data-seg="25" data-seg-kind="table"><td>Victim interaction</td><td>Must open a crafted link</td><td>Just visits the page</td><td>Usually a crafted link</td></tr>
+<tr data-seg="26" data-seg-kind="table"><td>Who is hit</td><td>Whoever clicks</td><td>Everyone who views it</td><td>Whoever clicks</td></tr>
+<tr data-seg="27" data-seg-kind="table"><td>Bug location</td><td>Server-side output</td><td>Server-side output</td><td>Client-side JS</td></tr>
+</tbody></table></div>
+<h2 data-seg="28" data-seg-kind="heading" id="xssfix">Preventing XSS</h2>
+<p data-seg="29" data-seg-kind="prose">Reflected and stored XSS are <strong>hard to prevent</strong>: even a small app outputs user input in many places, and <strong>different contexts need different sanitization</strong> (HTML body, attribute, JS string, URL…). The general rule: <strong>sanitize all unsafe data</strong>.</p>
+<ul>
+<li data-seg="30" data-seg-kind="list"><strong>HTML encoding</strong>: replace dangerous characters with HTML entities. The dangerous characters depend on the context, but normally:
+<pre><code>&lt;  →  &amp;lt;        &gt;  →  &amp;gt;        "  →  &amp;quot;      (also '  →  &amp;#039;  and  &amp; → &amp;amp;)</code></pre>
+  In PHP: <code>htmlspecialchars()</code>. The risk is that it's <strong>easy to forget</strong> a call when echoing user data.</li>
+<li data-seg="31" data-seg-kind="list"><strong>Templates</strong> are less error-prone. The page is a template with <strong>placeholders</strong>, and the <em>template engine</em> substitutes them with <strong>auto-escaped</strong> values, so everything is sanitized by default.
+<pre><code>&lt;html&gt;&lt;head&gt;…&lt;/head&gt;&lt;body&gt;
+  Hello {{user_name}}          <span class="c">&lt;!-- engine inserts the escaped value --&gt;</span>
+&lt;/body&gt;&lt;/html&gt;</code></pre></li>
+<li data-seg="32" data-seg-kind="list">Defence in depth: <code>HttpOnly</code> cookies (JS can't read them via <code>document.cookie</code>) and a Content-Security-Policy header.</li>
+</ul>
+<p data-seg="33" data-seg-kind="prose">The lab exercise asks you to obtain the admin's cookie via <code>document.cookie</code>, which shows why <code>HttpOnly</code> matters.</p>
+<h2 data-seg="34" data-seg-kind="heading" id="csrf">Cross-Site Request Forgery</h2>
+<div class="box def" data-seg="35" data-seg-kind="box"><b>Definition</b>
+CSRF occurs when a malicious web site, e-mail, blog, instant message or program <strong>causes the user's browser to perform an unwanted action on a trusted site where the user is currently authenticated</strong>.
+</div>
+<p data-seg="36" data-seg-kind="prose"><strong>Slides' example:</strong> a bank implements transfers as a GET link:</p>
+<pre data-seg="37" data-seg-kind="code"><code>http://bank.site/transact?to=user2&amp;money=1000</code></pre>
+<p data-seg="38" data-seg-kind="prose">The attacker changes the recipient and sends the link to the victim:</p>
+<pre data-seg="39" data-seg-kind="code"><code>http://bank.site/transact?to=<span class="r">attacker</span>&amp;money=1000</code></pre>
+<p data-seg="40" data-seg-kind="prose">If the victim is logged into the bank and opens the link (or a page that loads it automatically, e.g. as an image), the browser attaches the bank's session cookie and <strong>€1000 goes to the attacker</strong>.</p>
+<p data-seg="41" data-seg-kind="prose"><strong>Why it works:</strong> HTTP is <strong>stateless</strong>, and the server doesn't know which site the request originated from. The cookie is sent anyway.</p>
+<h2 data-seg="42" data-seg-kind="heading" id="csrffix">CSRF mitigation: anti-CSRF tokens</h2>
+<p data-seg="43" data-seg-kind="prose">The fix is to make the request <strong>stateful</strong>. The best way:</p>
+<ol>
+<li data-seg="44" data-seg-kind="list">Generate a <strong>random token</strong> and save it in the user's <strong>session</strong>.</li>
+<li data-seg="45" data-seg-kind="list">Insert the token into every link or form that triggers an action (<code>…&amp;token=8f3a…</code>).</li>
+<li data-seg="46" data-seg-kind="list">The backend checks that the submitted token <strong>equals</strong> the one in the session and rejects the action otherwise.</li>
+</ol>
+<p data-seg="47" data-seg-kind="prose"><strong>Why it works (thanks to SOP):</strong> the attacker could get a valid token only by reading the page content (SOP forbids it) or by stealing the cookie/session (also not possible for them). Note that an <strong>XSS on the same site defeats CSRF tokens</strong>, because the script runs in the origin and can read them.</p>
+<h2 data-seg="48" data-seg-kind="heading" id="samesite">SameSite cookies</h2>
+<p data-seg="49" data-seg-kind="prose">Since about 2018, browsers support the cookie attribute <code>SameSite</code>. It governs whether a cookie is sent when a request to its site is triggered from <em>another</em> location (navigation or asset loading). The slides use the notion of <em>parties</em>:</p>
+<div class="tbl"><table>
+<thead><tr><th>Relation (to <code>https://foo.example.com/</code>)</th><th>Example</th></tr></thead>
+<tbody>
+<tr data-seg="50" data-seg-kind="table"><td><strong>Same party</strong>: same origin</td><td><code>https://foo.example.com/otherpage.html</code></td></tr>
+<tr data-seg="51" data-seg-kind="table"><td><strong>First party</strong>: differs only by subdomain</td><td><code>https://bar.example.com/</code></td></tr>
+<tr data-seg="52" data-seg-kind="table"><td><strong>Third party</strong>: completely different</td><td><code>https://www.google.com/</code></td></tr>
+</tbody></table></div>
+<div class="tbl"><table>
+<thead><tr><th>Value</th><th>Cookie is sent…</th></tr></thead>
+<tbody>
+<tr data-seg="53" data-seg-kind="table"><td><code>Strict</code></td><td>only to same-site locations</td></tr>
+<tr data-seg="54" data-seg-kind="table"><td><code>Lax</code></td><td>to first-party (and same-site) locations. <strong>This is the default if the attribute is not set.</strong> Real browsers also send Lax cookies on top-level GET navigations.</td></tr>
+<tr data-seg="55" data-seg-kind="table"><td><code>None</code></td><td>to every site (modern browsers also require <code>Secure</code>)</td></tr>
+</tbody></table></div>
+<p data-seg="56" data-seg-kind="prose"><strong>Example:</strong> <code>www.google.com</code> has cookie <code>foo</code> with <code>SameSite=Lax</code>. If <code>www.example.com</code> loads an image from <code>www.google.com</code>, the cookie is <strong>not</strong> sent because it's a third-party context. The attacker can no longer send <em>authenticated</em> cross-site requests, so CSRF is effectively prevented.</p>
+<div class="box tip" data-seg="57" data-seg-kind="box"><b>Exam tip</b>
+State-changing actions should never be GET requests. Lax cookies are still sent on top-level GET navigation, so the bank's GET-based transfer would remain exploitable even with Lax. Use POST + token.
+</div>
+<h2 data-seg="58" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="59" data-seg-kind="quiz-q">Why is XSS called "client-side" if the bug is in the server code?</summary><div data-seg="60" data-seg-kind="quiz-a">The impact hits the client: the injected JavaScript executes in the victim's browser, in the vulnerable site's origin.</div></details>
+<details><summary data-seg="61" data-seg-kind="quiz-q">Reflected vs stored XSS: which needs user interaction?</summary><div data-seg="62" data-seg-kind="quiz-a">Reflected needs the victim to open a crafted link. Stored doesn't: the payload is saved and served to every visitor.</div></details>
+<details><summary data-seg="63" data-seg-kind="quiz-q">What does <code>htmlspecialchars</code> do and what's its weakness?</summary><div data-seg="64" data-seg-kind="quiz-a">It HTML-encodes <code>&lt; &gt; " ' &amp;</code> so they display as text instead of markup. Weakness: developers forget to call it, and it isn't right for every context (e.g. inside JS).</div></details>
+<details><summary data-seg="65" data-seg-kind="quiz-q">Why are templates better against XSS?</summary><div data-seg="66" data-seg-kind="quiz-a">Every output of user data goes through a placeholder that the template engine auto-escapes, so it's safe by default.</div></details>
+<details><summary data-seg="67" data-seg-kind="quiz-q">Why does CSRF work at all?</summary><div data-seg="68" data-seg-kind="quiz-a">The browser automatically attaches the site's cookies to any request sent to it, and stateless HTTP lets the server not know which page initiated the request.</div></details>
+<details><summary data-seg="69" data-seg-kind="quiz-q">Why can't the attacker just read the anti-CSRF token?</summary><div data-seg="70" data-seg-kind="quiz-a">SOP prevents their page from reading the target site's content, and they don't have the victim's session.</div></details>
+<details><summary data-seg="71" data-seg-kind="quiz-q">What's the default SameSite value and what does it do?</summary><div data-seg="72" data-seg-kind="quiz-a">Lax: the cookie isn't sent on cross-site sub-requests (images, iframes, POSTs from other sites) but is sent same-site and on top-level navigations.</div></details>
+<details><summary data-seg="73" data-seg-kind="quiz-q">Does a CSRF token protect against XSS?</summary><div data-seg="74" data-seg-kind="quiz-a">No. XSS runs inside the origin and can read the token. XSS defeats CSRF protections.</div></details>
+</div>
+<div class="pager"><a href="06_file_disclosure_ssrf.html"><small>← Previous</small>File disclosure &amp; SSRF</a><a href="08_buffer_overflow.html"><small>Next →</small>Buffer overflow</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/07_xss_csrf.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

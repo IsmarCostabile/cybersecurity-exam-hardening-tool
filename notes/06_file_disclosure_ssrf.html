@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>File Disclosure &amp; SSRF</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#fd">File disclosure</a></li>
+<li><a href="#sinks">Sinks</a></li>
+<li><a href="#paths">Paths 101</a></li>
+<li><a href="#traversal">Path traversal</a></li>
+<li><a href="#fdfix">Fixes</a></li>
+<li><a href="#ssrf">SSRF</a></li>
+<li><a href="#ssrffix">SSRF mitigation</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lab 03 · Web security in practice</div>
+<h1>File disclosure &amp; server-side request forgery</h1>
+<div class="src">Source: <code>03_File_Disclosure_and_Server-Side_Request_Forgery.pdf</code> (33 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+<strong>File disclosure</strong> is an <em>impact</em>, not a single bug: leaking server files such as user uploads, config files with credentials or session secrets, or source code. The classic cause is <strong>path traversal</strong>: user input reaches <code>open()</code>-like functions, and <code>..</code> lets it climb out of the intended directory. <strong>SSRF</strong> makes the <em>server</em> send network requests chosen by the attacker, which <strong>bypasses the firewall</strong> and reaches internal hosts or cloud metadata (<code>169.254.169.254</code>). The best mitigation for both is a <strong>whitelist</strong>.
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="fd">File disclosure</h2>
+<p data-seg="3" data-seg-kind="prose">File disclosure is the <strong>ability to leak important files from a server</strong>. It's an <em>impact</em>, so many vulnerability classes can lead to it (path traversal, LFI, remote code execution…). What makes files valuable:</p>
+<ul>
+<li data-seg="4" data-seg-kind="list"><strong>User-uploaded files</strong> are often exactly what the app is protecting. Leaking them violates the site policy.</li>
+<li data-seg="5" data-seg-kind="list"><strong>Configuration files</strong>: DB configs contain DB credentials; <code>tomcat-users.xml</code> contains Tomcat manager credentials; Flask config or .NET <code>web.config</code> contain the <strong>secret used to sign sessions</strong>, which lets the attacker forge sessions.</li>
+<li data-seg="6" data-seg-kind="list"><strong>Source code</strong>: for some businesses it's the product itself. With the source, finding further vulnerabilities is much easier, especially if the app relied on <em>security by obscurity</em>.</li>
+</ul>
+<h2 data-seg="7" data-seg-kind="heading" id="sinks">How apps disclose files: sinks</h2>
+<ul>
+<li data-seg="8" data-seg-kind="list"><strong>Trivial sinks</strong>: anything that handles files, i.e. every flavour of <code>open/fopen</code>, <code>file_get_contents</code>, <code>readfile</code>, Flask <code>send_file</code>…</li>
+<li data-seg="9" data-seg-kind="list"><strong>Less trivial sinks</strong>: <strong>cURL</strong> is an HTTP client, but it also opens <code>file://</code> URLs.</li>
+<li data-seg="10" data-seg-kind="list"><strong>Code execution</strong> obviously allows reading files.</li>
+<li data-seg="11" data-seg-kind="list"><strong>Files that are simply public</strong>: an exposed <code>.git/</code> directory (anyone can dump the whole repository, history included), or <strong>web-server misrouting</strong> (e.g. tricking the server into returning a <code>.php</code> file as a static file instead of executing it).</li>
+</ul>
+<h2 data-seg="12" data-seg-kind="heading" id="paths">Paths 101</h2>
+<dl class="gloss">
+<dt data-seg="13" data-seg-kind="prose">Absolute path</dt><dd data-seg="13" data-seg-kind="prose">Location independent of the working directory: <code>/etc/passwd</code></dd>
+<dt data-seg="14" data-seg-kind="prose">Relative path</dt><dd data-seg="14" data-seg-kind="prose">Relative to the working directory: <code>foo/bar</code></dd>
+<dt data-seg="15" data-seg-kind="prose">dirname / basename</dt><dd data-seg="15" data-seg-kind="prose">For <code>/usr/bin/firefox</code>: dirname <code>/usr/bin</code> (up to the last <code>/</code>), basename <code>firefox</code></dd>
+<dt data-seg="16" data-seg-kind="prose"><code>.</code> and <code>..</code></dt><dd data-seg="16" data-seg-kind="prose">Current directory (<code>/foobar/./</code> = <code>/foobar/</code>) and parent directory (<code>/foobar/../baz</code> = <code>/baz</code>). <strong><code>..</code> is the key to path traversal.</strong></dd>
+<dt data-seg="17" data-seg-kind="prose">Normalized path</dt><dd data-seg="17" data-seg-kind="prose">The shortest form: <code>//foo/bar</code> and <code>/foo/./bar</code> both normalize to <code>/foo/bar</code></dd>
+</dl>
+<div class="box note" data-seg="18" data-seg-kind="box"><b>Subtle point: normalization vs. existence</b>
+<code>/foo/test/../bar</code> normalizes to <code>/foo/bar</code>. If the path is <strong>normalized before opening</strong>, it works even if <code>/foo/test/</code> doesn't exist. If it's <strong>not normalized</strong>, the OS resolves it step by step and fails when <code>/foo/test/</code> doesn't exist. This matters when input is <em>prepended</em> with a fixed directory or filename prefix.
+</div>
+<h2 data-seg="19" data-seg-kind="heading" id="traversal">Path traversal</h2>
+<p data-seg="20" data-seg-kind="prose">A user-controlled input reaches <code>open()</code> or an equivalent <strong>without checks or sanitization</strong>, so the attacker can make the app open files it wasn't meant to open.</p>
+<pre data-seg="21" data-seg-kind="code"><code>&lt;?php echo file_get_contents("/var/www/files/" . $_GET['f']); ?&gt;
+
+?f=report.pdf                       → /var/www/files/report.pdf
+?f=<span class="r">../../../etc/passwd</span>              → /var/www/files/../../../etc/passwd = /etc/passwd</code></pre>
+<p data-seg="22" data-seg-kind="prose">The slides list four injection positions (the slides' terms; in practice "prepended" means the input comes first):</p>
+<div class="tbl"><table>
+<thead><tr><th>Case</th><th>Code shape</th><th>What the attacker must handle</th></tr></thead>
+<tbody>
+<tr data-seg="23" data-seg-kind="table"><td>Plain</td><td><code>open($input)</code></td><td>Nothing: an absolute path works directly</td></tr>
+<tr data-seg="24" data-seg-kind="table"><td>Input + fixed suffix</td><td><code>open($input + '/foobar')</code></td><td>The fixed suffix is appended to the path</td></tr>
+<tr data-seg="25" data-seg-kind="table"><td>Fixed prefix + input</td><td><code>open('/foobar' + $input)</code></td><td>Climb out with <code>../</code></td></tr>
+<tr data-seg="26" data-seg-kind="table"><td>Both</td><td><code>open('/foo' + $input + '/bar')</code></td><td>Both of the above</td></tr>
+</tbody></table></div>
+<p data-seg="27" data-seg-kind="prose">The slides' "basic LFI" exercise combines this with PHP <code>include</code> (see <a href="04_command_injection.html#php">LFI</a>).</p>
+<h2 data-seg="28" data-seg-kind="heading" id="fdfix">Fixes for path traversal</h2>
+<ul>
+<li data-seg="29" data-seg-kind="list"><strong>Whitelist</strong> allowed file names, or map IDs to files (<code>?f=3</code> → lookup table), so user input never becomes a path.</li>
+<li data-seg="30" data-seg-kind="list">If paths are unavoidable: take the <code>basename()</code> only, or <strong>canonicalize</strong> (<code>realpath()</code>) and then check that the result <em>starts with</em> the allowed base directory.</li>
+<li data-seg="31" data-seg-kind="list">Run the web server with least privilege, and don't expose <code>.git</code> or configuration files in the web root.</li>
+</ul>
+<h2 data-seg="32" data-seg-kind="heading" id="ssrf">Server-Side Request Forgery (SSRF)</h2>
+<div class="box def" data-seg="33" data-seg-kind="box"><b>Definition</b>
+SSRF is a vulnerability that lets an attacker <strong>send a network request from the remote application</strong>: the server becomes the attacker's proxy.
+</div>
+<p data-seg="34" data-seg-kind="prose">The impact depends on how much of the request the attacker controls: the whole TCP packet, parts of an HTTP request, or only host and port.</p>
+<figure data-seg="35" data-seg-kind="figure">
+<svg aria-label="SSRF bypasses the firewall" role="img" viewbox="0 0 720 200">
+<defs><marker id="a6" markerheight="7" markerwidth="7" orient="auto" refx="9" refy="5" viewbox="0 0 10 10"><path class="acc" d="M0,0 L10,5 L0,10 z"></path></marker></defs>
+<rect class="box-w" height="50" rx="8" width="120" x="10" y="70"></rect><text font-weight="600" text-anchor="middle" x="70" y="100">attacker</text>
+<rect class="box-a" height="160" width="14" x="215" y="20"></rect><text class="muted" font-size="12" text-anchor="middle" x="222" y="196">firewall</text>
+<rect class="box-s" height="50" rx="8" width="140" x="290" y="70"></rect><text font-weight="600" text-anchor="middle" x="360" y="93">web app</text><text class="muted" font-size="11" text-anchor="middle" x="360" y="110">fetches ?url=…</text>
+<rect class="box-d" height="44" rx="8" width="170" x="540" y="20"></rect><text font-size="13" text-anchor="middle" x="625" y="47">internal admin panel</text>
+<rect class="box-d" height="44" rx="8" width="170" x="540" y="78"></rect><text font-size="13" text-anchor="middle" x="625" y="105">localhost services</text>
+<rect class="box-d" height="44" rx="8" width="170" x="540" y="136"></rect><text font-size="13" text-anchor="middle" x="625" y="156">cloud metadata</text><text class="muted" font-size="11" text-anchor="middle" x="625" y="172">169.254.169.254</text>
+<path class="line" d="M130 95 H288" marker-end="url(#a6)" stroke-width="2"></path><text class="muted" font-size="11" x="170" y="86">allowed: HTTP</text>
+<path class="line" d="M430 90 L538 45" marker-end="url(#a6)" stroke-width="2"></path>
+<path class="line" d="M430 95 H538" marker-end="url(#a6)" stroke-width="2"></path>
+<path class="line" d="M430 100 L538 155" marker-end="url(#a6)" stroke-width="2"></path>
+</svg>
+<figcaption>The request to internal hosts originates inside the perimeter, so the firewall doesn't stop it</figcaption>
+</figure>
+<ul>
+<li data-seg="36" data-seg-kind="list"><strong>Why it's dangerous</strong>: it <strong>bypasses the firewall</strong>. If the internal network isn't properly designed, the attacker reaches sensitive internal web apps and control panels, which usually have weak authentication because they're "internal" (an implicit <em>trusted zone</em> assumption).</li>
+<li data-seg="37" data-seg-kind="list"><strong>Cloud</strong>: instances can reach special URLs, e.g. the AWS <strong>metadata API</strong> at <code>http://169.254.169.254/</code>, which exposes <strong>IAM security credentials</strong> and instance information.</li>
+<li data-seg="38" data-seg-kind="list"><strong>Blind SSRF</strong>: no response is returned. It's less dangerous, but it can still <strong>map the internal network</strong> and <strong>trigger actions</strong> on hosts behind the firewall.</li>
+</ul>
+<h3 data-seg="39" data-seg-kind="heading">Finding SSRF</h3>
+<ul>
+<li data-seg="40" data-seg-kind="list">Look for <strong>suspicious endpoints</strong>: a URL inside a parameter (<code>?url=</code>, <code>?image=</code>, webhooks, "import from URL"). Replace it with a URL you control (e.g. a webhook.site/ngrok endpoint). If your host receives a request, you probably have an SSRF.</li>
+<li data-seg="41" data-seg-kind="list">Then try internal hostnames: <code>localhost</code>, <code>127.0.0.1</code>, common private IPs (<code>192.168.1.1</code>, <code>10.0.0.1</code>…).</li>
+<li data-seg="42" data-seg-kind="list">Watch <strong>response times</strong> (open vs. closed ports and hosts differ).</li>
+</ul>
+<p data-seg="43" data-seg-kind="prose">Sinks: any code that opens connections, e.g. PHP open-like functions (with URL wrappers), <strong>cURL</strong>, Python's <code>urllib</code>/<code>requests</code>.</p>
+<h2 data-seg="44" data-seg-kind="heading" id="ssrffix">SSRF mitigation</h2>
+<p data-seg="45" data-seg-kind="prose">SSRFs are generally <strong>hard to avoid</strong>. The slides give two measures:</p>
+<ul>
+<li data-seg="46" data-seg-kind="list">The most effective is to check the user-supplied host against a <strong>whitelist</strong>. Blacklists of "internal IPs" are bypassable (alternative IP notations, DNS names resolving to internal IPs, redirects).</li>
+<li data-seg="47" data-seg-kind="list">Make outgoing requests from a host that is <strong>isolated from sensitive internal hosts</strong> (network segmentation).</li>
+</ul>
+<h2 data-seg="48" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="49" data-seg-kind="quiz-q">Why is file disclosure called an "impact" rather than a vulnerability?</summary><div data-seg="50" data-seg-kind="quiz-a">Because many different vulnerabilities (path traversal, LFI, RCE, misconfiguration such as an exposed .git) can lead to it.</div></details>
+<details><summary data-seg="51" data-seg-kind="quiz-q">Name three kinds of sensitive files and why they matter.</summary><div data-seg="52" data-seg-kind="quiz-a">DB config (DB credentials), tomcat-users.xml (manager credentials), Flask config/web.config (session-signing secret, so sessions can be forged), plus the source code (makes finding more bugs easier).</div></details>
+<details><summary data-seg="53" data-seg-kind="quiz-q">What does <code>/foobar/../baz</code> resolve to?</summary><div data-seg="54" data-seg-kind="quiz-a"><code>/baz</code>.</div></details>
+<details><summary data-seg="55" data-seg-kind="quiz-q">Why can cURL be a file disclosure sink?</summary><div data-seg="56" data-seg-kind="quiz-a">It supports the <code>file://</code> scheme, so a URL parameter passed to cURL can read local files.</div></details>
+<details><summary data-seg="57" data-seg-kind="quiz-q">Why does SSRF bypass the firewall?</summary><div data-seg="58" data-seg-kind="quiz-a">The forged request originates from the server inside the perimeter, so it can reach internal hosts the attacker can't reach directly.</div></details>
+<details><summary data-seg="59" data-seg-kind="quiz-q">What is at <code>169.254.169.254</code> on AWS?</summary><div data-seg="60" data-seg-kind="quiz-a">The instance metadata API, including IAM security credentials.</div></details>
+<details><summary data-seg="61" data-seg-kind="quiz-q">What can a blind SSRF still do?</summary><div data-seg="62" data-seg-kind="quiz-a">Map the internal network (via timing/errors) and trigger actions on internal hosts.</div></details>
+<details><summary data-seg="63" data-seg-kind="quiz-q">Best SSRF mitigations?</summary><div data-seg="64" data-seg-kind="quiz-a">A whitelist of allowed hosts, and issuing requests from a host isolated from sensitive internal systems.</div></details>
+</div>
+<div class="pager"><a href="05_sql_injection.html"><small>← Previous</small>SQL injection</a><a href="07_xss_csrf.html"><small>Next →</small>XSS &amp; CSRF</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/06_file_disclosure_ssrf.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

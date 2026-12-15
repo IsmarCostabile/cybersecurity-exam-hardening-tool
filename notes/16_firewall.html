@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Firewalls &amp; Netfilter</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#confine">Network confinement</a></li>
+<li><a href="#layers">Countermeasures per layer</a></li>
+<li><a href="#fw">Firewalls &amp; UTM</a></li>
+<li><a href="#rm">Firewall as reference monitor</a></li>
+<li><a href="#state">Stateless vs stateful</a></li>
+<li><a href="#canon">Canonical config &amp; DMZ</a></li>
+<li><a href="#matrix">From matrix to rules</a></li>
+<li><a href="#ddos">Firewalls vs DDoS</a></li>
+<li><a href="#syn">SYN proxy &amp; SYN cookies</a></li>
+<li><a href="#lb">Load balancing</a></li>
+<li><a href="#ha">High availability, VRRP</a></li>
+<li><a href="#nf">Lab: Linux netfilter</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 10 + Lab 07 · Network security</div>
+<h1>Firewalls, anti-DDoS, high availability &amp; Linux netfilter</h1>
+<div class="src">Sources: <code>080_networkSecurity_firewalls_antiDDoS_HA.pdf</code> (42), <code>071_Network-Firewalling-Netfilter.pdf</code> (16 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+A <strong>firewall</strong> selectively confines network traffic and acts as a <strong>network reference monitor</strong>.
+<ul>
+<li><strong>Stateless</strong> = packet filter on the 4-tuple. <strong>Stateful</strong> = tracks <em>connections</em> (NEW/ESTABLISHED).</li>
+<li>Canonical config: <strong>outbound all, inbound only ESTABLISHED</strong>. With a <strong>DMZ</strong> for public servers, policy is a request/response matrix: one NEW rule per request plus one global ESTABLISHED rule.</li>
+<li>Firewalls don't help against bandwidth DDoS. Against SYN floods use a <strong>SYN proxy</strong> or <strong>SYN cookies</strong> (state encoded in the sequence number).</li>
+<li>Firewall clusters need <strong>coordinated load balancers</strong> (shared state, or symmetric hashing). <strong>Full HA</strong> means redundant everything. <strong>VRRP</strong> gives a redundant LAN gateway.</li>
+<li>Lab: netfilter <strong>tables</strong> (filter, nat, mangle), <strong>chains</strong> (INPUT, OUTPUT, FORWARD…), <strong>rules</strong> and <strong>targets</strong>, conntrack states, <code>iptables</code>.</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="confine">Confinement in networks</h2>
+<p data-seg="3" data-seg-kind="prose">Networks are confined <strong>by user class</strong> and <strong>by management</strong>. The two criteria often lead to the same or complementary decisions. Management confinement separates organizations or departments with different managers. The slides' university example of user classes:</p>
+<div class="tbl"><table>
+<thead><tr><th>Class</th><th>Characteristics</th></tr></thead>
+<tbody>
+<tr data-seg="4" data-seg-kind="table"><td>Administration</td><td>I and A critical for business, C critical by law; well-defined applications; systems under direct control</td></tr>
+<tr data-seg="5" data-seg-kind="table"><td>Faculty</td><td>I and A critical, C for some aspects; need high flexibility; system control delegated to research groups</td></tr>
+<tr data-seg="6" data-seg-kind="table"><td>Students</td><td>Best effort; systems not controllable</td></tr>
+<tr data-seg="7" data-seg-kind="table"><td>Internet users</td><td>Selected services only: web, e-mail, internal research sites, logins to research machines</td></tr>
+</tbody></table></div>
+<h2 data-seg="8" data-seg-kind="heading" id="layers">Vulnerabilities and countermeasures per layer</h2>
+<div class="tbl"><table>
+<thead><tr><th>Layer</th><th>Example vulnerabilities</th><th>Example countermeasures</th></tr></thead>
+<tbody>
+<tr data-seg="9" data-seg-kind="table"><td>Application (5–7)</td><td>DoS</td><td>Application gateway, NIDS, authentication, crypto</td></tr>
+<tr data-seg="10" data-seg-kind="table"><td>Transport (TCP)</td><td>Sniffing, passive MitM</td><td>Stateful firewall, NIDS, crypto</td></tr>
+<tr data-seg="11" data-seg-kind="table"><td>Network (IP)</td><td>Active MitM, spoofing</td><td>Screening router, NIDS, NAT, crypto</td></tr>
+<tr data-seg="12" data-seg-kind="table"><td>Link</td><td>(MAC flood, ARP poisoning)</td><td>VLANs, switch configuration, authentication, crypto</td></tr>
+<tr data-seg="13" data-seg-kind="table"><td>Physical</td><td>(tapping)</td><td>Medium isolation, crypto</td></tr>
+</tbody></table></div>
+<p data-seg="14" data-seg-kind="prose">The network and transport layers are a <strong>vehicle for attacks on systems</strong> from far away. There's also the human element: e-mail and web let users bring in viruses and trojans. And the protocols themselves are vulnerable (<a href="09_vuln_network.html">network vulnerabilities</a>).</p>
+<h2 data-seg="15" data-seg-kind="heading" id="fw">Firewalls and UTM</h2>
+<p data-seg="16" data-seg-kind="prose">Firewalls are devices that <strong>selectively confine (filter) network traffic</strong>.</p>
+<ul>
+<li data-seg="17" data-seg-kind="list"><strong>Network firewall</strong>: layers 3+4, stateless or stateful.</li>
+<li data-seg="18" data-seg-kind="list"><strong>Application firewall</strong>: layer 7, a.k.a. <em>deep packet inspection</em> or <em>application content inspection</em>.</li>
+<li data-seg="19" data-seg-kind="list">Hardware vs. software; personal vs. appliance vs. enterprise.</li>
+<li data-seg="20" data-seg-kind="list">They often add NAT, VPN, user authentication… and are then called <strong>UTM</strong>.</li>
+</ul>
+<p data-seg="21" data-seg-kind="prose"><strong>Unified Threat Management (UTM)</strong> is an evolution of the firewall: one device combining firewall, network IDS/IPS, e-mail security (antivirus, anti-spam), VPN termination, content inspection and load balancing. That means simpler management and lower cost.</p>
+<h2 data-seg="22" data-seg-kind="heading" id="rm">The firewall as a network reference monitor</h2>
+<div class="tbl"><table>
+<thead><tr><th>Concept</th><th>For a firewall</th></tr></thead>
+<tbody>
+<tr data-seg="23" data-seg-kind="table"><td>Subject</td><td>The <strong>source host</strong> that sent the packet</td></tr>
+<tr data-seg="24" data-seg-kind="table"><td>Object</td><td>The <strong>destination host</strong> that will receive it</td></tr>
+<tr data-seg="25" data-seg-kind="table"><td>Access</td><td>Asking the destination to process the packet, characterized by header field values. The real semantics (the effect on the destination) depends on the protocol and context, and the firewall doesn't need to know it.</td></tr>
+<tr data-seg="26" data-seg-kind="table"><td>Rights</td><td>Categories of traffic allowed for the host pair</td></tr>
+</tbody></table></div>
+<ul>
+<li data-seg="27" data-seg-kind="list">It enforces a policy expressed as an <strong>access matrix</strong>.</li>
+<li data-seg="28" data-seg-kind="list">It should achieve <strong>complete mediation</strong>, so beware of <strong>rogue access points</strong> and other bypass paths.</li>
+<li data-seg="29" data-seg-kind="list">Single firewalls can protect even very large networks (multinationals).</li>
+</ul>
+<h2 data-seg="30" data-seg-kind="heading" id="state">Stateless vs. stateful firewalls</h2>
+<div class="tbl"><table>
+<thead><tr><th>Stateless</th><th>Stateful</th></tr></thead>
+<tbody><tr data-seg="31" data-seg-kind="table">
+<td>
+<ul>
+<li>Packet-filtering rules on the <strong>4-tuple</strong> &lt;saddr, sport, daddr, dport&gt;</li>
+<li>In practice, routers with ACLs: <strong>screening routers</strong></li>
+<li>Keep <strong>no state</strong></li>
+</ul>
+</td>
+<td>
+<ul>
+<li>Remember <strong>connections</strong>: state NEW (first packet), ESTABLISHED (later packets)</li>
+<li>Each packet is assigned to a connection, so rules can use the state</li>
+<li><strong>Check protocol correctness</strong> (e.g. SYN only for new connections)</li>
+<li>Can <strong>modify traffic</strong> (e.g. anti-SYN-flood schemes)</li>
+<li>"Firewall" normally means stateful</li>
+</ul>
+</td>
+</tr></tbody></table></div>
+<h3 data-seg="32" data-seg-kind="heading">What is a "connection"? It depends on the context</h3>
+<ul>
+<li data-seg="33" data-seg-kind="list"><strong>For protocols</strong> (standards): TCP is connected, UDP isn't.</li>
+<li data-seg="34" data-seg-kind="list"><strong>For the OS</strong>: it keeps state for connected protocols, and there's even a "connected" UDP.</li>
+<li data-seg="35" data-seg-kind="list"><strong>For the firewall</strong>: identified by the 4-tuple (or the address pair). The first packet with that tuple creates the connection; later ones belong to it. So for a firewall, a <strong>ping</strong> or a <strong>DNS query over UDP</strong> creates a "connection" too.</li>
+</ul>
+<p data-seg="36" data-seg-kind="prose">This makes <strong>request–response protocols</strong> easy to handle: accept the first packet and all the rest of the connection is accepted; reject it and the whole connection is dropped.</p>
+<h2 data-seg="37" data-seg-kind="heading" id="canon">Canonical configuration, NAT and DMZ</h2>
+<h3 data-seg="38" data-seg-kind="heading">Intranet protected from the Internet</h3>
+<p data-seg="39" data-seg-kind="prose">Often the firewall also does <strong>NAT</strong> (private addressing inside, public outside), though that isn't strictly necessary.</p>
+<div class="box def" data-seg="40" data-seg-kind="box"><b>Canonical configuration</b>
+There are two zones (sets of interfaces): <strong>internal</strong> (trusted) and <strong>external</strong> (untrusted), and two rules:
+<ol>
+<li><strong>Outbound</strong> (in → out): <strong>all packets accepted</strong>, so new connections can be created.</li>
+<li><strong>Inbound</strong> (out → in): only packets of <strong>ESTABLISHED</strong> connections.</li>
+</ol>
+This is normally a firewall's default configuration, and can be considered a <strong>secure default</strong>.
+</div>
+<h3 data-seg="41" data-seg-kind="heading">Intranet + DMZ</h3>
+<p data-seg="42" data-seg-kind="prose">Servers accessible from outside (e.g. a web server) go in a <strong>DMZ</strong> (<em>demilitarized zone</em> or <em>perimeter network</em>): a network distinct from both the Internet and the intranet, reachable through the firewall, in a different security class from the intranet.</p>
+<figure data-seg="43" data-seg-kind="figure">
+<svg aria-label="Three-legged firewall with intranet, DMZ and Internet" role="img" viewbox="0 0 720 210">
+<rect class="box-a" height="56" rx="8" width="120" x="300" y="80"></rect><text font-weight="600" text-anchor="middle" x="360" y="113">firewall</text>
+<rect class="box-t" height="56" rx="8" width="170" x="20" y="80"></rect><text font-weight="600" text-anchor="middle" x="105" y="104">intranet</text><text class="muted" font-size="11" text-anchor="middle" x="105" y="122">private addressing (NAT)</text>
+<rect class="box-w" height="56" rx="8" width="170" x="530" y="80"></rect><text font-weight="600" text-anchor="middle" x="615" y="113">Internet</text>
+<rect class="box-d" height="44" rx="8" width="170" x="275" y="10"></rect><text font-weight="600" text-anchor="middle" x="360" y="30">DMZ</text><text class="muted" font-size="11" text-anchor="middle" x="360" y="46">public servers (web…)</text>
+<path class="line" d="M190 108 H300" stroke-width="2"></path><text class="muted" font-size="11" text-anchor="middle" x="245" y="100">eth0</text>
+<path class="line" d="M420 108 H530" stroke-width="2"></path><text class="muted" font-size="11" text-anchor="middle" x="475" y="100">eth2</text>
+<path class="line" d="M360 54 V80" stroke-width="2"></path><text class="muted" font-size="11" x="372" y="72">eth1</text>
+<text font-size="13" text-anchor="middle" x="360" y="175">intranet → DMZ, Internet: requests allowed · Internet → DMZ (web): requests allowed</text>
+<text font-size="13" text-anchor="middle" x="360" y="195">DMZ / Internet → intranet: responses only</text>
+</svg>
+<figcaption>Three-legged firewall (the interface names match the netfilter example below)</figcaption>
+</figure>
+<div class="tbl"><table>
+<thead><tr><th>from ↓ / to →</th><th>intranet</th><th>DMZ</th><th>Internet</th></tr></thead>
+<tbody>
+<tr data-seg="44" data-seg-kind="table"><th>intranet</th><td>all (doesn't cross the fw)</td><td><strong>request</strong>: intranet accesses DMZ web services</td><td><strong>request</strong>: intranet accesses the Internet for all services</td></tr>
+<tr data-seg="45" data-seg-kind="table"><th>DMZ</th><td><strong>response</strong> to intranet requests</td><td>all (doesn't cross the fw)</td><td><strong>response</strong> to Internet requests</td></tr>
+<tr data-seg="46" data-seg-kind="table"><th>Internet</th><td><strong>response</strong> to intranet requests</td><td><strong>request</strong>: Internet accesses DMZ web services</td><td>all (doesn't cross the fw)</td></tr>
+</tbody></table></div>
+<h2 data-seg="47" data-seg-kind="heading" id="matrix">From the policy matrix to firewall rules</h2>
+<p data-seg="48" data-seg-kind="prose">For TCP-based protocols:</p>
+<ul>
+<li data-seg="49" data-seg-kind="list">a <strong>request</strong> is the SYN of a NEW connection, plus all packets of that connection once ESTABLISHED;</li>
+<li data-seg="50" data-seg-kind="list">a <strong>response</strong> is everything belonging to an ESTABLISHED connection after the SYN.</li>
+</ul>
+<p data-seg="51" data-seg-kind="prose">The matrix contains only requests and responses. Each request is paired with a response, in the cell <strong>symmetric across the diagonal</strong>.</p>
+<div class="box tip" data-seg="52" data-seg-kind="box"><b>Recipe</b>
+<ol>
+<li><strong>One rule per "request"</strong> that accepts NEW connections (the first packet). The firewall remembers the connection implicitly.</li>
+<li><strong>One global rule</strong> that accepts all packets of ESTABLISHED connections. It implements every "response", plus the rest of each request after its first packet.</li>
+</ol>
+</div>
+<h3 data-seg="53" data-seg-kind="heading">DMZ variants and problems</h3>
+<ul>
+<li data-seg="54" data-seg-kind="list">Block intranet access from the Internet entirely (the Internet is untrusted input). Use <strong>application-level gateways</strong> or content inspection, and limit protocols (e.g. only HTTP) to make inspection effective.</li>
+<li data-seg="55" data-seg-kind="list">The DMZ may need to access DNS (to enrich logs, but it's an untrusted source) or other providers' services (with some trust, reflected in more or less strict rules).</li>
+<li data-seg="56" data-seg-kind="list"><strong>Problems</strong>: configuration can be very complex and error-prone. DNS resolution in rules is untrusted, raises the question of <em>when</em> to resolve, and is inefficient, so rules use IP addresses (or statically configured names).</li>
+</ul>
+<h2 data-seg="57" data-seg-kind="heading" id="ddos">Firewalls and DDoS</h2>
+<ul>
+<li data-seg="58" data-seg-kind="list"><strong>Bandwidth-saturating DDoS</strong>: the firewall <strong>doesn't help</strong>, because the target is the network infrastructure itself. Better, but costly, approaches: <strong>anycast and CDNs</strong>, and cloud anti-DDoS services with economies of scale.</li>
+<li data-seg="59" data-seg-kind="list"><strong>DDoS on server resources without spoofing</strong>: detect by session activity (aging, number of open sessions). Contrast with <strong>white/black lists</strong>: unknown IPs (or a sample) are monitored, IPs holding many long, unjustified sessions are blacklisted, well-behaved IPs are whitelisted. Large IP sets are stored compactly with <strong>Bloom filters</strong>.</li>
+</ul>
+<h2 data-seg="60" data-seg-kind="heading" id="syn">SYN flood: SYN proxy and SYN cookies</h2>
+<p data-seg="61" data-seg-kind="prose">A <strong>SYN flood</strong> is a DDoS sending many SYNs with spoofed sources (see <a href="09_vuln_network.html#ddos">network vulnerabilities</a>).</p>
+<h3 data-seg="62" data-seg-kind="heading">SYN proxy</h3>
+<p data-seg="63" data-seg-kind="prose">A firewall that protects the server from malicious SYNs:</p>
+<ol>
+<li data-seg="64" data-seg-kind="list">When a SYN arrives, the <strong>firewall answers SYN-ACK itself</strong> and doesn't forward the SYN.</li>
+<li data-seg="65" data-seg-kind="list">When the ACK arrives, the session is good: the firewall <strong>opens a TCP session with the server</strong>.</li>
+<li data-seg="66" data-seg-kind="list">From then on it proxies between the two sessions.</li>
+</ol>
+<p data-seg="67" data-seg-kind="prose">It is designed to scale on <strong>half-open connections</strong>, remembering only IPs and sequence numbers.</p>
+<h3 data-seg="68" data-seg-kind="heading">SYN cookies</h3>
+<p data-seg="69" data-seg-kind="prose">This is implemented on servers, or in firewalls acting as SYN proxies. It's one of the few solutions that <strong>automatically discriminate</strong> legitimate from illegitimate traffic. The goal is to <strong>answer the SYN without keeping state</strong>, which scales arbitrarily with the number of half-open connections. Linux: <code>echo 1 &gt; /proc/sys/net/ipv4/tcp_syncookies</code>.</p>
+<ul>
+<li data-seg="70" data-seg-kind="list">The <strong>state is encoded in the TCP sequence number</strong> of the SYN-ACK. A legitimate client's ACK carries that number + 1, so the server gets back the state it would have stored.</li>
+<li data-seg="71" data-seg-kind="list">A correct ACK proves the client <strong>isn't spoofing</strong> (it received the SYN-ACK), which fits the white/black-list approach.</li>
+<li data-seg="72" data-seg-kind="list"><strong>Problem</strong>: the attacker could send an ACK directly! So the encoding is <strong>signed</strong>: secret <em>s</em>, value <em>n</em>, sequence number = <code>n | hash(n | s)</code>. Real implementations derive <em>n</em> from IPs, ports and a timestamp. Without the signature the scheme would be trivially attackable.</li>
+</ul>
+<p data-seg="73" data-seg-kind="prose"><strong>Limitations</strong>: the sequence number is only <strong>32 bits</strong>, which must hold both the signature and the signed content, so the signature is weak (though brute force gets only a tiny fraction of packets through). TCP options have limited support (they must be encoded or dropped), and so does MSS (only a limited set of values can be encoded).</p>
+<h2 data-seg="74" data-seg-kind="heading" id="lb">Performance: firewall clusters and load balancing</h2>
+<p data-seg="75" data-seg-kind="prose">Firewalls are often a <strong>bottleneck</strong> and a <strong>single point of failure</strong>, so they're deployed as clusters with all elements active (load balancing + redundancy). This needs extra load balancers and switches (inside LB → firewalls → outside LB → ISP).</p>
+<p data-seg="76" data-seg-kind="prose"><strong>The problem</strong>: stateful firewalls need to see every packet of a connection. Is the state replicated or distributed?</p>
+<div class="tbl"><table>
+<thead><tr><th>Approach</th><th>How</th><th>Notes</th></tr></thead>
+<tbody>
+<tr data-seg="77" data-seg-kind="table"><td><strong>Shared state</strong></td><td>LBs send packets to any firewall; firewalls share connection state over a dedicated link with an ad-hoc protocol</td><td>Proprietary solutions</td></tr>
+<tr data-seg="78" data-seg-kind="table"><td><strong>No shared state, LB memory</strong></td><td>Each LB remembers which firewall was assigned to each connection</td><td>Memory linear in the number of connections, and it must be accessed <strong>at wire speed</strong> (expensive cache)</td></tr>
+<tr data-seg="79" data-seg-kind="table"><td><strong>No shared state, symmetric hash</strong></td><td>Both LBs use the same <strong>deterministic</strong> function of the packet, mirrored: external LB <code>fw = hash(src, dst)</code>, internal LB <code>fw = hash(dst, src)</code>. Return packets have src and dst swapped, so they reach the same firewall.</td><td><strong>No RAM, no cache, only CPU</strong>; easy in hardware (ASIC)</td></tr>
+</tbody></table></div>
+<p data-seg="80" data-seg-kind="prose"><strong>Caveat</strong>: the LB assigns whole connections, but some protocols use <strong>several TCP sessions</strong> (e.g. FTP control + data), which may land on different firewalls.</p>
+<h2 data-seg="81" data-seg-kind="heading" id="ha">High availability (HA)</h2>
+<ul>
+<li data-seg="82" data-seg-kind="list">How much downtime is tolerable depends on the business: <strong>SLAs</strong>, penalties.</li>
+<li data-seg="83" data-seg-kind="list"><strong>Fail-over / HA</strong> configurations tolerate faults through redundancy. <strong>Avoid single points of failure</strong>: you want time for a technician to restore the initial state without any downtime (limited degradation may be allowed by the SLA).</li>
+</ul>
+<h3 data-seg="84" data-seg-kind="heading">HA and risk analysis</h3>
+<p data-seg="85" data-seg-kind="prose">HA is needed when the SLA doesn't allow time to replace an element before penalties apply (so there's a risk of paying penalties), and the penalty (impact) is high enough to be a risk worth mitigating. Penalties may come from many customers (e.g. hosting). <strong>The cost of HA should be less than the expected cost of penalties</strong>, which is the <a href="10_pianificazione.html">risk-analysis</a> reasoning again.</p>
+<h3 data-seg="86" data-seg-kind="heading">Full HA</h3>
+<ul>
+<li data-seg="87" data-seg-kind="list">In a firewall cluster, the load balancers and switches are themselves single points of failure. <strong>Full HA means redundant everything</strong>: switches, LBs, firewalls, even two ISPs.</li>
+<li data-seg="88" data-seg-kind="list">Reaction time: the network must reconfigure automatically. <strong>OSPF</strong> running on LBs and firewalls converges in about <strong>200 ms</strong>; layer-2 solutions (802.1w Rapid Spanning Tree) take about <strong>1 s</strong>.</li>
+<li data-seg="89" data-seg-kind="list"><strong>Costs</strong>: <em>capex</em> (redundant devices, more complex deployment, fault alerting) and <em>opex</em> (on-call staff with specific skills, more devices to maintain, more datacenter space).</li>
+</ul>
+<h3 data-seg="90" data-seg-kind="heading">Redundant LAN gateway: VRRP</h3>
+<p data-seg="91" data-seg-kind="prose">The principle: no single point of failure on the LAN. Naive options are "run and switch on the spare" or "make every host run a routing protocol" (!). The real solution is <strong>VRRP</strong> (Virtual Router Redundancy Protocol, RFC 5798):</p>
+<ul>
+<li data-seg="92" data-seg-kind="list">One IP address A for a <strong>virtual router</strong>, made of at least two physical routers.</li>
+<li data-seg="93" data-seg-kind="list">Only one, the <strong>master</strong>, answers ARP requests for A, and the hosts cache that answer.</li>
+<li data-seg="94" data-seg-kind="list">The master sends periodic <strong>heartbeats</strong>. When it dies, another router takes over (an election similar to the spanning-tree root bridge).</li>
+<li data-seg="95" data-seg-kind="list">The new master sends a <strong>gratuitous ARP reply</strong> to update all hosts' ARP caches. This is the same mechanism as ARP poisoning, used legitimately!</li>
+<li data-seg="96" data-seg-kind="list"><strong>HSRP</strong> is Cisco's proprietary equivalent.</li>
+</ul>
+<div class="tbl"><table>
+<thead><tr><th>Full-HA firewall architectures</th><th>VRRP</th></tr></thead>
+<tbody><tr data-seg="97" data-seg-kind="table">
+<td>Datacenters and large networks: large traffic, firewall scalability via load balancing, HA</td>
+<td>Small traffic; routers (default gateway), not firewalls; user LANs; <strong>master/slave for HA, not load balancing</strong>. In the network core, routing protocols such as OSPF are used instead.</td>
+</tr></tbody></table></div>
+<h2 data-seg="98" data-seg-kind="heading" id="nf">Lab: Linux netfilter / iptables</h2>
+<p data-seg="99" data-seg-kind="prose"><strong>Netfilter</strong> is the Linux kernel framework providing hooks for packet filtering, stateful firewalling, NAT, and more.</p>
+<h3 data-seg="100" data-seg-kind="heading">Tables, chains, rules, targets</h3>
+<div class="tbl"><table>
+<thead><tr><th>Table</th><th>Purpose</th><th>Chains</th></tr></thead>
+<tbody>
+<tr data-seg="101" data-seg-kind="table"><td><strong>filter</strong> (default)</td><td>Accept or drop</td><td>INPUT, OUTPUT, FORWARD</td></tr>
+<tr data-seg="102" data-seg-kind="table"><td><strong>nat</strong></td><td>Address translation</td><td>PREROUTING, POSTROUTING, OUTPUT</td></tr>
+<tr data-seg="103" data-seg-kind="table"><td><strong>mangle</strong></td><td>Packet marking/altering</td><td>PREROUTING, INPUT, FORWARD, OUTPUT, POSTROUTING</td></tr>
+</tbody></table></div>
+<ul>
+<li data-seg="104" data-seg-kind="list">Each table is a kernel module. Each table has a sequence of <strong>chains</strong> (built-in or user-defined). Each chain has <strong>rules</strong> and a <strong>default policy</strong> (target) for packets matching no rule.</li>
+<li data-seg="105" data-seg-kind="list">A <strong>rule</strong> = match parameters + a <strong>target</strong>.</li>
+<li data-seg="106" data-seg-kind="list">Parameters: <code>-p tcp|udp|icmp</code>, <code>-s/-d [!]x.x.x.x/n</code>, <code>--sport/--dport</code>, <code>-i/-o ethN</code>, <code>--syn</code> (SYN=1, ACK=0).</li>
+<li data-seg="107" data-seg-kind="list">Targets: <code>ACCEPT</code>, <code>DROP</code> (silently), <code>REJECT</code> (drop + send ICMP error), <code>&lt;chain&gt;</code> (jump to a user chain), <code>RETURN</code> (back to the calling chain).</li>
+</ul>
+<figure data-seg="108" data-seg-kind="figure">
+<svg aria-label="Netfilter filter table flow" role="img" viewbox="0 0 720 230">
+<defs><marker id="a16" markerheight="7" markerwidth="7" orient="auto" refx="9" refy="5" viewbox="0 0 10 10"><path class="acc" d="M0,0 L10,5 L0,10 z"></path></marker></defs>
+<rect class="box-s" height="40" rx="8" width="200" x="260" y="10"></rect><text text-anchor="middle" x="360" y="35">local processes</text>
+<rect class="box-a" height="36" rx="6" width="110" x="140" y="80"></rect><text font-weight="600" text-anchor="middle" x="195" y="103">INPUT</text>
+<rect class="box-a" height="36" rx="6" width="110" x="470" y="80"></rect><text font-weight="600" text-anchor="middle" x="525" y="103">OUTPUT</text>
+<rect class="box-d" height="36" rx="6" width="110" x="140" y="150"></rect><text font-size="12" text-anchor="middle" x="195" y="167">routing</text><text font-size="12" text-anchor="middle" x="195" y="181">decision</text>
+<rect class="box-a" height="36" rx="6" width="110" x="305" y="150"></rect><text font-weight="600" text-anchor="middle" x="360" y="173">FORWARD</text>
+<rect class="box-d" height="36" rx="6" width="110" x="470" y="150"></rect><text font-size="12" text-anchor="middle" x="525" y="173">routing</text>
+<text font-size="13" x="40" y="172">packet in</text>
+<text font-size="13" x="620" y="172">packet out</text>
+<path class="line" d="M100 168 H138" marker-end="url(#a16)" stroke-width="2"></path>
+<path class="line" d="M195 150 V118" marker-end="url(#a16)" stroke-width="2"></path>
+<path class="line" d="M195 80 Q195 30 258 30" marker-end="url(#a16)" stroke-width="2"></path>
+<path class="line" d="M460 30 Q525 30 525 78" marker-end="url(#a16)" stroke-width="2"></path>
+<path class="line" d="M525 116 V148" marker-end="url(#a16)" stroke-width="2"></path>
+<path class="line" d="M250 168 H303" marker-end="url(#a16)" stroke-width="2"></path>
+<path class="line" d="M415 168 H468" marker-end="url(#a16)" stroke-width="2"></path>
+<path class="line" d="M580 168 H615" marker-end="url(#a16)" stroke-width="2"></path>
+<text class="muted" font-size="12" text-anchor="middle" x="360" y="215">Traffic to this host goes through INPUT, traffic from it through OUTPUT, traffic routed through it through FORWARD</text>
+</svg>
+<figcaption>Simplified filter-table flow (slide 7)</figcaption>
+</figure>
+<h3 data-seg="109" data-seg-kind="heading">Commands</h3>
+<pre data-seg="110" data-seg-kind="code"><code>iptables -L -n -v                <span class="c"># list running config (filter table by default)</span>
+iptables -t nat -L               <span class="c"># another table</span>
+iptables --flush                 <span class="c"># delete all rules (policies stay!)</span>
+iptables -P INPUT DROP           <span class="c"># set a chain's default policy</span>
+iptables -A INPUT ...            <span class="c"># append a rule</span>
+iptables-save &gt; rules.v4         <span class="c"># dump running config</span>
+iptables-restore &lt; rules.v4      <span class="c"># load it</span></code></pre>
+<h3 data-seg="111" data-seg-kind="heading">Extension modules (<code>-m</code>)</h3>
+<p data-seg="112" data-seg-kind="prose"><code>state</code> (NEW, ESTABLISHED, RELATED, INVALID), <code>conntrack</code> (extended state), <code>mac</code> (L2 addresses), <code>limit</code> (rate: anti-DoS, anti-scanning), <code>iprange</code>, and many more. With modules netfilter can match almost any L4 header field.</p>
+<h3 data-seg="113" data-seg-kind="heading">Connection tracking</h3>
+<p data-seg="114" data-seg-kind="prose">It tracks the protocol and the tuple {src addr:port, dst addr:port} for TCP/UDP, or {src, dst} for ICMP echo. States:</p>
+<ul>
+<li data-seg="115" data-seg-kind="list"><strong>NEW</strong>: first packet of a connection (e.g. TCP SYN)</li>
+<li data-seg="116" data-seg-kind="list"><strong>ESTABLISHED</strong>: in the middle of a connection</li>
+<li data-seg="117" data-seg-kind="list"><strong>RELATED</strong>: a new connection related to an established one (FTP data, ICMP errors)</li>
+<li data-seg="118" data-seg-kind="list"><strong>INVALID</strong>: can't be matched to a connection</li>
+</ul>
+<h3 data-seg="119" data-seg-kind="heading">Configurations from the slides</h3>
+<pre data-seg="120" data-seg-kind="code"><code><span class="c"># default (after flush): everything accepted</span>
+*filter
+:INPUT ACCEPT [0:0]
+:FORWARD ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+COMMIT
+
+<span class="c"># basic host config: drop all inbound except replies to our own connections</span>
+*filter
+:INPUT <span class="k">DROP</span> [0:0]
+:FORWARD ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+-A INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT
+COMMIT</code></pre>
+<p data-seg="121" data-seg-kind="prose">In practice also add <code>-A INPUT -i lo -j ACCEPT</code> (loopback) and explicit NEW rules for services you offer, e.g. <code>-A INPUT -p tcp --dport 22 -m state --state NEW -j ACCEPT</code>.</p>
+<pre data-seg="122" data-seg-kind="code"><code><span class="c"># basic DMZ: eth0 = intranet, eth1 = dmz, eth2 = Internet</span>
+*filter
+:INPUT ACCEPT [0:0]
+:FORWARD <span class="k">DROP</span> [0:0]
+:OUTPUT ACCEPT [0:0]
+-A FORWARD -i eth0 -o eth1 -m state --state NEW -j ACCEPT   <span class="c"># intranet → dmz  (request)</span>
+-A FORWARD -i eth0 -o eth2 -m state --state NEW -j ACCEPT   <span class="c"># intranet → Internet (request)</span>
+-A FORWARD -i eth2 -o eth1 -m state --state NEW -j ACCEPT   <span class="c"># Internet → dmz  (request)</span>
+-A FORWARD -m state --state RELATED,ESTABLISHED -j ACCEPT   <span class="c"># all responses</span>
+COMMIT</code></pre>
+<p data-seg="123" data-seg-kind="prose">This is exactly the <a href="#matrix">matrix-to-rules recipe</a>: one NEW rule per request cell and one ESTABLISHED rule. To restrict the Internet → DMZ rule to the web server, add <code>-p tcp --dport 80</code> (and 443).</p>
+<h3 data-seg="124" data-seg-kind="heading">nftables</h3>
+<p data-seg="125" data-seg-kind="prose">A newer, unified framework <strong>built on top of netfilter</strong> (it doesn't replace netfilter, it replaces the old tools), with a more consistent syntax and data model. <code>iptables</code> is being replaced by <code>iptables-nft</code> (the iptables syntax on the nftables backend; the slides' dump shows <code>v1.8.9 (nf_tables)</code>). The native tool is <code>nft</code> (<code>nft list ruleset</code>).</p>
+<h2 data-seg="126" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="127" data-seg-kind="quiz-q">Map subject, object, access and rights for a firewall.</summary><div data-seg="128" data-seg-kind="quiz-a">Subject = source host; object = destination host; access = asking the destination to process a packet (characterized by header fields); rights = allowed traffic categories per host pair.</div></details>
+<details><summary data-seg="129" data-seg-kind="quiz-q">Stateless vs stateful firewall?</summary><div data-seg="130" data-seg-kind="quiz-a">Stateless: filters each packet on its 4-tuple with no memory (screening router). Stateful: tracks connections (NEW/ESTABLISHED), checks protocol correctness, can modify traffic.</div></details>
+<details><summary data-seg="131" data-seg-kind="quiz-q">Does a ping create a connection for a stateful firewall?</summary><div data-seg="132" data-seg-kind="quiz-a">Yes. For the firewall, the first packet with a new tuple creates a connection, even for ICMP echo or UDP DNS.</div></details>
+<details><summary data-seg="133" data-seg-kind="quiz-q">State the canonical firewall configuration.</summary><div data-seg="134" data-seg-kind="quiz-a">Two zones; outbound: accept all; inbound: accept only ESTABLISHED. It's a secure default.</div></details>
+<details><summary data-seg="135" data-seg-kind="quiz-q">Why put the web server in a DMZ rather than in the intranet?</summary><div data-seg="136" data-seg-kind="quiz-a">It receives untrusted Internet requests; if compromised, it is in a separate zone that can't freely initiate connections to the intranet (isolation).</div></details>
+<details><summary data-seg="137" data-seg-kind="quiz-q">How do you turn a request/response matrix into rules?</summary><div data-seg="138" data-seg-kind="quiz-a">One rule accepting NEW per request cell plus one global rule accepting ESTABLISHED (and RELATED).</div></details>
+<details><summary data-seg="139" data-seg-kind="quiz-q">How do SYN cookies avoid keeping state, and why are they signed?</summary><div data-seg="140" data-seg-kind="quiz-a">The state is encoded in the SYN-ACK sequence number and returned in the client's ACK. It's signed (n | hash(n|s)) so attackers can't forge valid ACKs without having received the SYN-ACK.</div></details>
+<details><summary data-seg="141" data-seg-kind="quiz-q">How does symmetric hashing keep a connection on one firewall?</summary><div data-seg="142" data-seg-kind="quiz-a">External LB uses hash(src,dst), internal LB hash(dst,src). Return packets have swapped addresses, so both directions map to the same firewall, with no per-connection memory.</div></details>
+<details><summary data-seg="143" data-seg-kind="quiz-q">When is HA justified?</summary><div data-seg="144" data-seg-kind="quiz-a">When the SLA penalty risk (probability × penalty) exceeds the cost of the HA configuration.</div></details>
+<details><summary data-seg="145" data-seg-kind="quiz-q">How does VRRP fail over, and what's the link with ARP poisoning?</summary><div data-seg="146" data-seg-kind="quiz-a">The backup router detects the loss of the master's heartbeat, becomes master, and sends a gratuitous ARP so hosts update their caches. That's the same mechanism ARP poisoning abuses.</div></details>
+<details><summary data-seg="147" data-seg-kind="quiz-q">Which netfilter chain sees packets routed through the box?</summary><div data-seg="148" data-seg-kind="quiz-a">FORWARD (filter table). INPUT is for the box itself, OUTPUT for locally generated packets.</div></details>
+<details><summary data-seg="149" data-seg-kind="quiz-q">DROP vs REJECT?</summary><div data-seg="150" data-seg-kind="quiz-a">DROP discards silently; REJECT discards and sends an ICMP error back.</div></details>
+</div>
+<div class="pager"><a href="15_hardening.html"><small>← Previous</small>Hardening</a><a href="17_proxy_nids_l2.html"><small>Next →</small>Proxies, NIDS, L1/L2 security</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/16_firewall.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

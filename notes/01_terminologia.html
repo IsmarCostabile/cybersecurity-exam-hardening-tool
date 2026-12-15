@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Security Terminology</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#what">What cybersecurity is</a></li>
+<li><a href="#process">Process over products</a></li>
+<li><a href="#goals">Security goals (CIA+)</a></li>
+<li><a href="#threats">Vulnerability, threat, exploit, attack</a></li>
+<li><a href="#subjects">Subjects, objects, rights</a></li>
+<li><a href="#policy">Policy vs. mechanism</a></li>
+<li><a href="#actions">Security actions</a></li>
+<li><a href="#trust">Trust &amp; assurance</a></li>
+<li><a href="#cc">Common Criteria</a></li>
+<li><a href="#org">SOC / CSIRT</a></li>
+<li><a href="#safety">Safety vs. security</a></li>
+<li><a href="#gloss">Glossary</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 01 · Introduction</div>
+<h1>Introduction to cybersecurity &amp; terminology</h1>
+<div class="src">Source: <code>020_introSicurezzaTerminologia.pdf</code> (37 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+Cybersecurity protects <strong>data, systems and networks</strong> from adverse events. Security depends <strong>more on the management process</strong> than on any product. The core goals are <strong>Confidentiality, Integrity, Availability</strong> (plus non-repudiation and privacy). Learn the precise vocabulary: a <em>vulnerability</em> + circumstances = a <em>threat</em>; an <em>exploit</em> is how you use a vulnerability; an <em>attack</em> is the attempt; an <em>intrusion/incident</em> is a successful attack. A <em>policy</em> says what is allowed, a <em>mechanism</em> enforces it, and <strong>every</strong> security decision rests on <em>trust</em>.
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="what">What cybersecurity is</h2>
+<p data-seg="3" data-seg-kind="prose">The course definition: <strong>cybersecurity is the practice of protecting IT resources from adverse events</strong>. The resources and typical adverse events are:</p>
+<div class="tbl"><table>
+<thead><tr><th>Resource</th><th>Example adverse events</th></tr></thead>
+<tbody>
+<tr data-seg="4" data-seg-kind="table"><td>Data</td><td>Malicious modification or access, data loss</td></tr>
+<tr data-seg="5" data-seg-kind="table"><td>Hardware/software systems (including personal ones)</td><td>Malware infections</td></tr>
+<tr data-seg="6" data-seg-kind="table"><td>Networks</td><td>Intrusions, using the network for malicious purposes (e.g. as a launch pad for other attacks)</td></tr>
+</tbody></table></div>
+<h3 data-seg="7" data-seg-kind="heading">Why bother?</h3>
+<ul>
+<li data-seg="8" data-seg-kind="list"><strong>Avoid economic damage.</strong></li>
+<li data-seg="9" data-seg-kind="list"><strong>Compliance</strong> with the law: GDPR (personal data), <strong>NIS2</strong> (critical infrastructure and services), the Italian <em class="it">Perimetro Nazionale di Sicurezza Cibernetica</em>, etc.</li>
+<li data-seg="10" data-seg-kind="list">Cynically, the main driver of the security market is <strong>fear</strong>.</li>
+</ul>
+<p data-seg="11" data-seg-kind="prose"><strong>Who must care?</strong> Companies, the public administration, and anyone who uses IT for economically or socially relevant purposes, even non-profit. The slides give two examples: how much is the university payroll system worth? How much is <code>tesi.doc</code> worth the day before it's due? <em>Value is relative to the owner and to the moment.</em></p>
+<h2 data-seg="12" data-seg-kind="heading" id="process">Fundamental principle: process over products</h2>
+<div class="box def" data-seg="13" data-seg-kind="box"><b>Key principle</b>
+The security of an IT system depends <strong>a lot on the process</strong> by which it is managed (planning, risk analysis, system administration, staff training…) and <strong>much less on the specific products</strong> adopted (which firewall, which antivirus).
+</div>
+<p data-seg="14" data-seg-kind="prose">Technology changes, but methodology lasts. A methodological approach helps you understand vulnerabilities and risks, choose countermeasures that are <em>effective, cheap, scalable, manageable and usable</em>, plan coherent actions, and tackle new problems you have never seen before.</p>
+<h2 data-seg="15" data-seg-kind="heading" id="goals">Security goals</h2>
+<p data-seg="16" data-seg-kind="prose">The classic triad is <strong>CIA</strong>, and the course adds two more goals.</p>
+<div class="tbl"><table>
+<thead><tr><th>Goal</th><th>Meaning</th><th>Example violation</th></tr></thead>
+<tbody>
+<tr data-seg="17" data-seg-kind="table"><td><strong>Confidentiality</strong> <em class="it">(riservatezza, segretezza)</em></td><td>Data is read only by those who are <em>authorized</em></td><td>Sniffing a password on the network</td></tr>
+<tr data-seg="18" data-seg-kind="table"><td><strong>Integrity</strong></td><td>Three flavours:
+  <ul><li><b>data integrity</b> (strict sense): data not modified in an uncontrolled way</li>
+<li><b>origin integrity</b> = <b>authentication</b>: the source of the data is certain</li>
+<li><b>system integrity</b>: the system is not compromised</li></ul></td><td>Tampering with a bank transfer; spoofed e-mail sender; rootkit installed</td></tr>
+<tr data-seg="19" data-seg-kind="table"><td><strong>Availability</strong></td><td>Data/services are available for access and use</td><td>DoS attack, ransomware, disk failure</td></tr>
+<tr data-seg="20" data-seg-kind="table"><td><strong>Non-repudiation</strong></td><td>Of <em>sending</em> or of <em>receiving</em>: a party cannot later deny it. Some consider it a form of integrity.</td><td>"I never signed that contract"</td></tr>
+<tr data-seg="21" data-seg-kind="table"><td><strong>Privacy</strong></td><td>Security of <em>personal data</em> processing. It covers C, I and A, and it is <strong>required by law</strong> (EU Reg. 2016/679, GDPR).</td><td>Data breach of customer records</td></tr>
+</tbody></table></div>
+<div class="box tip" data-seg="22" data-seg-kind="box"><b>Exam tip</b>
+Note that <em>authentication</em> is classified as <strong>integrity of origin</strong>. That's a common trick question: authentication is not a fourth independent goal in this framework.
+</div>
+<h3 data-seg="23" data-seg-kind="heading">Hacker</h3>
+<p data-seg="24" data-seg-kind="prose">An <strong>expert in vulnerabilities and attacks</strong>, not necessarily malicious (in Italian the word is mostly negative). Related terms: <em>cracker, hacktivist, white/black/gray/blue hat, script kiddie, lamer</em>.</p>
+<h2 data-seg="25" data-seg-kind="heading" id="threats">Vulnerability → threat → exploit → attack → incident</h2>
+<p data-seg="26" data-seg-kind="prose">These terms are often confused. The course defines them precisely:</p>
+<figure data-seg="27" data-seg-kind="figure">
+<svg aria-label="Chain from vulnerability to incident" role="img" viewbox="0 0 760 150">
+<defs><marker id="ar" markerheight="7" markerwidth="7" orient="auto" refx="9" refy="5" viewbox="0 0 10 10"><path class="acc" d="M0,0 L10,5 L0,10 z"></path></marker></defs>
+<rect class="box-d" height="60" rx="8" width="130" x="5" y="40"></rect><text font-weight="600" text-anchor="middle" x="70" y="66">Vulnerability</text><text class="muted" font-size="12" text-anchor="middle" x="70" y="86">a flaw</text>
+<rect class="box-d" height="60" rx="8" width="130" x="160" y="40"></rect><text font-weight="600" text-anchor="middle" x="225" y="66">Threat</text><text class="muted" font-size="12" text-anchor="middle" x="225" y="86">flaw + circumstances</text>
+<rect class="box-a" height="60" rx="8" width="130" x="315" y="40"></rect><text font-weight="600" text-anchor="middle" x="380" y="66">Exploit</text><text class="muted" font-size="12" text-anchor="middle" x="380" y="86">procedure to use it</text>
+<rect class="box-a" height="60" rx="8" width="130" x="470" y="40"></rect><text font-weight="600" text-anchor="middle" x="535" y="66">Attack</text><text class="muted" font-size="12" text-anchor="middle" x="535" y="86">attempted violation</text>
+<rect class="box-w" height="60" rx="8" width="130" x="625" y="40"></rect><text font-weight="600" text-anchor="middle" x="690" y="66">Intrusion</text><text class="muted" font-size="12" text-anchor="middle" x="690" y="86">successful attack</text>
+<path class="line" d="M135 70 H158" marker-end="url(#ar)" stroke-width="2"></path>
+<path class="line" d="M290 70 H313" marker-end="url(#ar)" stroke-width="2"></path>
+<path class="line" d="M445 70 H468" marker-end="url(#ar)" stroke-width="2"></path>
+<path class="line" d="M600 70 H623" marker-end="url(#ar)" stroke-width="2"></path>
+<text class="muted" font-size="13" text-anchor="middle" x="380" y="130">Countermeasures act on every arrow: they lower the probability, or limit the consequences</text>
+</svg>
+<figcaption>From a flaw to an incident</figcaption>
+</figure>
+<dl class="gloss">
+<dt data-seg="28" data-seg-kind="prose">Vulnerability</dt><dd data-seg="28" data-seg-kind="prose">A hardware, software, <strong>configuration or procedural</strong> problem that makes improper use of data or resources possible. It's not just bugs: a weak password policy is also a vulnerability.</dd>
+<dt data-seg="29" data-seg-kind="prose">Threat</dt><dd data-seg="29" data-seg-kind="prose">A <strong>set of potentially dangerous circumstances</strong>. Example: <em>a browser bug</em> combined with <em>the ability to browse the Internet freely</em> is a threat to user data. Neither one alone is.</dd>
+<dt data-seg="30" data-seg-kind="prose">Exploit / exploitation</dt><dd data-seg="30" data-seg-kind="prose">The <strong>procedure</strong> (often code) for taking advantage of a vulnerability.</dd>
+<dt data-seg="31" data-seg-kind="prose">Attack</dt><dd data-seg="31" data-seg-kind="prose">An <strong>attempt</strong> to violate C, I or A by exploiting a vulnerability.</dd>
+<dt data-seg="32" data-seg-kind="prose">Intrusion / incident</dt><dd data-seg="32" data-seg-kind="prose">A <strong>successful</strong> attack.</dd>
+<dt data-seg="33" data-seg-kind="prose">Privilege escalation</dt><dd data-seg="33" data-seg-kind="prose">The attacker gains access to resources that are normally off-limits to them. By definition this is a successful attack.</dd>
+<dt data-seg="34" data-seg-kind="prose">Root compromise</dt><dd data-seg="34" data-seg-kind="prose">The attacker has gained <strong>full control</strong> of a machine.</dd>
+</dl>
+<h3 data-seg="35" data-seg-kind="heading">Threat model</h3>
+<p data-seg="36" data-seg-kind="prose">A threat model specifies "formally" two things: <strong>what a successful attack means</strong>, and <strong>what the attacker can do</strong> (their capabilities). It's used in <strong>risk analysis</strong> and in <strong>formal security proofs</strong> (in research and certification). Example: "the attacker can read and modify any packet on the Internet but cannot break AES" is the threat model behind TLS.</p>
+<h3 data-seg="37" data-seg-kind="heading">Countermeasures (controls)</h3>
+<p data-seg="38" data-seg-kind="prose">A <strong>countermeasure</strong> <em class="it">(contromisura, misura preventiva, controllo)</em> is a procedure, hw/sw installation, configuration or anything else meant to <strong>reduce the probability</strong> that a threat becomes an attack, or to <strong>limit its consequences</strong>.</p>
+<div class="box note" data-seg="39" data-seg-kind="box"><b>Trade-off</b>
+Installing a firewall protects an intranet from simple attacks. Disconnecting the intranet from the Internet is <em>more effective</em> but probably not acceptable to users. Every countermeasure trades security against usability and cost.
+</div>
+<h2 data-seg="40" data-seg-kind="heading" id="subjects">Subjects, objects, rights</h2>
+<dl class="gloss">
+<dt data-seg="41" data-seg-kind="prose">Subject</dt><dd data-seg="41" data-seg-kind="prose">Who (or what) accesses a resource, legitimately or not, even unknowingly. It's typically a process acting on behalf of a user.</dd>
+<dt data-seg="42" data-seg-kind="prose">Object</dt><dd data-seg="42" data-seg-kind="prose">A resource to be protected.</dd>
+<dt data-seg="43" data-seg-kind="prose">Rights</dt><dd data-seg="43" data-seg-kind="prose">The operations a subject may legitimately perform on an object. Seen from the subject they are called <strong>privileges</strong>; seen from the object they are called <strong>permissions</strong>.</dd>
+</dl>
+<p data-seg="44" data-seg-kind="prose"><strong>Example (Unix):</strong> "root processes can delete any file". Here the subject is any process of user root, the object is any file, and the right is deletion.</p>
+<p data-seg="45" data-seg-kind="prose"><strong>OOP analogy:</strong> in a method call the <em>caller</em> is the subject, the <em>callee</em> is the object, and the <em>method</em> is the operation. Standard OOP has no rights, but some kinds of "calls" do: <strong>system calls, RPC, web services, smart contracts</strong>.</p>
+<h2 data-seg="46" data-seg-kind="heading" id="policy">Policy vs. mechanism</h2>
+<div class="box def" data-seg="47" data-seg-kind="box"><b>Definitions</b>
+<p><strong>Policy</strong>: a set of rules stating <em>which subjects have which rights on which objects</em>. It <strong>defines what "secure" means</strong> in a given context (a system, an organization). It can be expressed in natural language, as a mathematical model, or in an ad-hoc language. In planning, the word has a broader meaning.</p>
+<p><strong>Mechanism</strong>: whatever is <em>designed</em> to <strong>enforce</strong> the policy.</p>
+</div>
+<p data-seg="48" data-seg-kind="prose"><em>Example:</em> authentication + file access control are the <em>mechanisms</em> that implement a file-protection <em>policy</em> between users on Unix/Windows.</p>
+<p data-seg="49" data-seg-kind="prose">Keep the separation in mind: the same policy can be enforced by different mechanisms, and a mechanism can be correct while the policy is wrong (or the other way round).</p>
+<h2 data-seg="50" data-seg-kind="heading" id="actions">Security actions</h2>
+<div class="tbl"><table>
+<thead><tr><th>Action</th><th>When</th><th>Example</th></tr></thead>
+<tbody>
+<tr data-seg="51" data-seg-kind="table"><td><strong>Prevention</strong></td><td>Before the adverse event, to reduce its impact or probability</td><td>Installing an antivirus</td></tr>
+<tr data-seg="52" data-seg-kind="table"><td><strong>Detection</strong></td><td>Determine whether an adverse event (e.g. policy violation) is happening <em>now</em></td><td>IDS alert</td></tr>
+<tr data-seg="53" data-seg-kind="table"><td><strong>Contrast</strong></td><td>Respond to the event <em>while it happens</em></td><td>Changing firewall rules to block malicious traffic</td></tr>
+<tr data-seg="54" data-seg-kind="table"><td><strong>Recovery</strong></td><td>Restore normal operations <em>after</em> the event. What matters is <strong>time and cost</strong>.</td><td>Restoring from backup</td></tr>
+</tbody></table></div>
+<p data-seg="55" data-seg-kind="prose">Some preventive actions (e.g. backups, redundancy) <strong>reduce or eliminate recovery time and cost</strong>.</p>
+<p data-seg="56" data-seg-kind="prose"><strong>Prevention is often best, but</strong> it may be infeasible, too expensive, or unsustainable for usability.</p>
+<h3 data-seg="57" data-seg-kind="heading">System properties</h3>
+<ul>
+<li data-seg="58" data-seg-kind="list"><strong>Resilience</strong>: the ability to keep working despite problems. It's a way to ensure availability.</li>
+<li data-seg="59" data-seg-kind="list"><strong>Fail-over</strong>: an <em>automatic</em> action to recover from a problem (e.g. a hardware fault), and by extension the mechanisms that enable it.</li>
+</ul>
+<h3 data-seg="60" data-seg-kind="heading">Planning</h3>
+<p data-seg="61" data-seg-kind="prose">A set of procedures that includes risk and cost assessment, choice of countermeasures, and an implementation plan. It's covered in detail in the <a href="10_pianificazione.html">planning lecture</a>.</p>
+<h2 data-seg="62" data-seg-kind="heading" id="trust">Trust and assurance</h2>
+<div class="box def" data-seg="63" data-seg-kind="box"><b>Key principle</b>
+<strong>Every security action is based on trust</strong>: trust that some systems behave correctly, that some practices are adequate and correctly executed, that some people behave as expected, that the power won't go out…
+</div>
+<p data-seg="64" data-seg-kind="prose">When you apply a <strong>policy</strong> you trust that it clearly says when the system is in a "secure state" and that it correctly models the requirements. When you adopt a <strong>mechanism</strong> you trust that it enforces the policy and works correctly.</p>
+<p data-seg="65" data-seg-kind="prose"><strong>The patch example:</strong> an admin who installs a security patch is implicitly trusting that the patch fixes the vulnerability, that nobody tampered with it in transit, that the vendor tested it thoroughly, that the vendor's test environment matches theirs, that installation succeeds, that the vendor's compiler has no bugs… and so on. The chain of trust is very long.</p>
+<h3 data-seg="66" data-seg-kind="heading">Trusted zones</h3>
+<ul>
+<li data-seg="67" data-seg-kind="list"><strong>Zone</strong>: a perimeter identifying a set of subjects, usually informally ("the company intranet" = its computers and the people working there).</li>
+<li data-seg="68" data-seg-kind="list"><strong>Trusted zone</strong>: a zone where we <strong>assume there is no attacker</strong>. Everywhere else, there is. This is how trust connects to the <em>threat model</em>.</li>
+</ul>
+<h3 data-seg="69" data-seg-kind="heading">Assurance</h3>
+<p data-seg="70" data-seg-kind="prose">Quantifying trust is hard. <strong>Assurance</strong> is the set of practices for creating and managing a system in a way that makes it easier to <em>evaluate</em> how much it can be trusted. It covers requirement specification, design, implementation, and evaluation (<strong>certification</strong>). An assured system typically goes through a certification phase that collects <em>evidence</em> that it can be trusted.</p>
+<h2 data-seg="71" data-seg-kind="heading" id="cc">Common Criteria (CC)</h2>
+<p data-seg="72" data-seg-kind="prose"><em>Common Criteria for Information Technology Security Evaluation</em> is the best-known standard for security certification. It is very general.</p>
+<dl class="gloss">
+<dt data-seg="73" data-seg-kind="prose">ToE</dt><dd data-seg="73" data-seg-kind="prose"><strong>Target of Evaluation</strong>: what is being evaluated.</dd>
+<dt data-seg="74" data-seg-kind="prose">ST</dt><dd data-seg="74" data-seg-kind="prose"><strong>Security Target</strong>: the security features to evaluate. It depends on the ToE.</dd>
+<dt data-seg="75" data-seg-kind="prose">PP</dt><dd data-seg="75" data-seg-kind="prose"><strong>Protection Profile</strong>: security features specified <em>generically for a class</em> of ToE (e.g. "firewalls"). An ST references and integrates PPs.</dd>
+<dt data-seg="76" data-seg-kind="prose">EAL</dt><dd data-seg="76" data-seg-kind="prose"><strong>Evaluation Assurance Level</strong>: how confident we can be that the ToE fulfils the ST, given as a number such as <code>EAL4+</code>. EAL measures <em>how thoroughly it was checked</em>, <strong>not</strong> "how secure" it is.</dd>
+</dl>
+<h2 data-seg="77" data-seg-kind="heading" id="org">Security in organizations</h2>
+<ul>
+<li data-seg="78" data-seg-kind="list"><strong>SOC (Security Operation Center)</strong>: the people, processes and tools that monitor and improve an organization's security and ensure regulatory compliance.</li>
+<li data-seg="79" data-seg-kind="list"><strong>CSIRT / CERT</strong> (Computer Security Incident Response Team / Computer Emergency Response Team): experts who <strong>handle incidents</strong> and traditionally also collect vulnerability information. A CSIRT may be part of a SOC.</li>
+</ul>
+<h2 data-seg="80" data-seg-kind="heading" id="safety">Safety vs. security</h2>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Security</th><th>Safety</th></tr></thead>
+<tbody>
+<tr data-seg="81" data-seg-kind="table"><td>Cause of incidents</td><td><strong>Intentional</strong> (malicious)</td><td><strong>Accidental</strong></td></tr>
+<tr data-seg="82" data-seg-kind="table"><td>Nuclear plant example</td><td>Anti-terrorism measures</td><td>Anti-seismic measures</td></tr>
+<tr data-seg="83" data-seg-kind="table"><td>People and places</td><td>Surveillance</td><td>Workplace safety (L. 626/94)</td></tr>
+</tbody></table></div>
+<p data-seg="84" data-seg-kind="prose">Italian translates both as <em class="it">sicurezza</em>. Despite the different causes, they share many concepts: incidents, risk analysis, countermeasures, policies, planning, prevention, resilience, regulations, standards, certifications. All of these also apply to cybersecurity.</p>
+<h3 data-seg="85" data-seg-kind="heading">Cyber-physical systems</h3>
+<p data-seg="86" data-seg-kind="prose">Systems that integrate computing and physical components: thermostats, traffic lights, industrial control systems (related: IoT, Industry 4.0, critical infrastructure protection). <strong>Cyber-physical security</strong> means using cybersecurity to achieve physical safety and security. For example, malware in a traffic-light controller can endanger lives.</p>
+<p data-seg="87" data-seg-kind="prose"><strong>Stuxnet (2010)</strong> marked the start of malware used as a <em>weapon</em> against physical industrial or military infrastructure. It brought cyber-physical threats and countermeasures (USB pen drives vs. <em>air gaps</em>) and <strong>Advanced Persistent Threats (APT)</strong> to the forefront.</p>
+<h2 data-seg="88" data-seg-kind="heading" id="gloss">Quick glossary</h2>
+<div class="tbl"><table>
+<thead><tr><th>English</th><th>Italian (slides)</th><th>One-liner</th></tr></thead>
+<tbody>
+<tr data-seg="89" data-seg-kind="table"><td>Confidentiality</td><td>riservatezza / segretezza</td><td>Only authorized readers</td></tr>
+<tr data-seg="90" data-seg-kind="table"><td>Integrity</td><td>integrità</td><td>Data, origin (authentication), system</td></tr>
+<tr data-seg="91" data-seg-kind="table"><td>Availability</td><td>disponibilità</td><td>Usable when needed</td></tr>
+<tr data-seg="92" data-seg-kind="table"><td>Non-repudiation</td><td>non ripudio</td><td>Can't deny sending or receiving</td></tr>
+<tr data-seg="93" data-seg-kind="table"><td>Threat</td><td>minaccia</td><td>Vulnerability + circumstances</td></tr>
+<tr data-seg="94" data-seg-kind="table"><td>Countermeasure</td><td>contromisura</td><td>Reduces probability or impact</td></tr>
+<tr data-seg="95" data-seg-kind="table"><td>Detection / Contrast / Recovery</td><td>rilevazione / contrasto / recupero</td><td>During / during / after</td></tr>
+<tr data-seg="96" data-seg-kind="table"><td>Trust</td><td>fiducia</td><td>Basis of every security decision</td></tr>
+</tbody></table></div>
+<h2 data-seg="97" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="98" data-seg-kind="quiz-q">What is the difference between a vulnerability and a threat?</summary><div data-seg="99" data-seg-kind="quiz-a">A vulnerability is a flaw (hw/sw/config/procedure). A threat is a <em>set of circumstances</em> that makes it potentially dangerous, e.g. a browser bug <em>plus</em> unrestricted Internet browsing. A vulnerability that can't be reached isn't a threat.</div></details>
+<details><summary data-seg="100" data-seg-kind="quiz-q">Is a failed attack an incident?</summary><div data-seg="101" data-seg-kind="quiz-a">No. An attack is an <em>attempt</em>; an intrusion or incident is a <em>successful</em> attack.</div></details>
+<details><summary data-seg="102" data-seg-kind="quiz-q">Under which CIA goal does authentication fall?</summary><div data-seg="103" data-seg-kind="quiz-a">Integrity: specifically <em>integrity of origin</em>.</div></details>
+<details><summary data-seg="104" data-seg-kind="quiz-q">Policy vs. mechanism: give an example.</summary><div data-seg="105" data-seg-kind="quiz-a">Policy: "users may only read their own files." Mechanism: login authentication plus file-permission checks in the kernel.</div></details>
+<details><summary data-seg="106" data-seg-kind="quiz-q">What does EAL measure in Common Criteria?</summary><div data-seg="107" data-seg-kind="quiz-a">The level of <em>assurance</em>: how confident we can be that the ToE satisfies its Security Target. It's about the depth and rigour of evaluation, not an absolute "security score".</div></details>
+<details><summary data-seg="108" data-seg-kind="quiz-q">Why can prevention not always be the answer?</summary><div data-seg="109" data-seg-kind="quiz-a">It may be infeasible, too expensive, or harm usability too much. Then you need detection, contrast and recovery.</div></details>
+<details><summary data-seg="110" data-seg-kind="quiz-q">What is a trusted zone and how does it relate to the threat model?</summary><div data-seg="111" data-seg-kind="quiz-a">A zone (set of subjects) in which we assume there is no attacker. The threat model places the attacker everywhere <em>outside</em> trusted zones.</div></details>
+</div>
+<div class="pager"><a href="index.html"><small>← Back</small>Index</a><a href="02_vuln_software_intro.html"><small>Next →</small>Software vulnerabilities: intro</a></div>
+</main>
+</div>
+
+
+
+<script data-cysec-audio="meta" src="audio/01_terminologia.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

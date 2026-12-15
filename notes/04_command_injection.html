@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Command &amp; Code Injection</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#intro">What injection is</a></li>
+<li><a href="#cmd">Command injection</a></li>
+<li><a href="#find">Spotting it</a></li>
+<li><a href="#code">Code injection</a></li>
+<li><a href="#php">PHP include &amp; LFI</a></li>
+<li><a href="#fix">Fixes</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lab 02 · Web security in practice</div>
+<h1>Command &amp; code injection</h1>
+<div class="src">Source: <code>02_Command_and_Code_Injections.pdf</code> (46 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+An <strong>injection</strong> happens when untrusted input is <strong>interpreted or executed</strong> by the application. In <strong>command injection</strong> the input reaches a <em>system shell</em>; in <strong>code injection</strong> it reaches the <em>language interpreter</em> (<code>eval</code>, <code>assert</code>, PHP <code>include</code>). The root cause is always the same: data gets mixed into something that is parsed as instructions. The fix: <strong>don't pass user input to shells or eval at all</strong>. If you can't avoid it, whitelist and escape it properly (<code>escapeshellarg</code>). Sandboxes help but can be escaped.
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="intro">Introduction</h2>
+<p data-seg="3" data-seg-kind="prose">Code/command injection is a common flaw that arises when <strong>unsafe input is interpreted or executed</strong> by an application. The impact is usually <strong>critical</strong>: confidentiality, integrity and availability can all be compromised. It typically appears when an application needs to:</p>
+<ul>
+<li data-seg="4" data-seg-kind="list"><strong>use external programs</strong> (ping, image converters, plotting tools…), or</li>
+<li data-seg="5" data-seg-kind="list"><strong>execute dynamically generated code</strong>.</li>
+</ul>
+<p data-seg="6" data-seg-kind="prose">In the <a href="02_vuln_software_intro.html">course framework</a>: the web-server process has rights (running programs, reading files) that the HTTP client lacks. HTTP input is therefore <em>untrusted</em>, and missing validation turns the vulnerability into a <em>threat</em>.</p>
+<h2 data-seg="7" data-seg-kind="heading" id="cmd">Command injection</h2>
+<p data-seg="8" data-seg-kind="prose">This occurs when a web application passes <strong>unsafe data to a system shell</strong>. The slides' running example is a page that pings a host chosen by the user:</p>
+<pre data-seg="9" data-seg-kind="code"><code>&lt;?php
+  system("ping -c 1 " . $_GET['host']);
+?&gt;</code></pre>
+<p data-seg="10" data-seg-kind="prose">With <code>host=example.com</code> the server runs <code>ping -c 1 example.com</code>, as intended. With no sanitization, the user can instead submit <code>example.com;ls</code>:</p>
+<pre data-seg="11" data-seg-kind="code"><code>ping -c 1 example.com<span class="r">;ls</span></code></pre>
+<p data-seg="12" data-seg-kind="prose">The shell treats <code>;</code> as a <strong>command separator</strong>, so <code>ls</code> also runs. We say <code>ls</code> is <em>injected</em>. The developer meant the input to be <em>one argument</em>, but the shell parsed it as <em>shell syntax</em>.</p>
+<h3 data-seg="13" data-seg-kind="heading">Shell characters that enable injection (from the slides)</h3>
+<div class="tbl"><table>
+<thead><tr><th>Syntax</th><th>Meaning to the shell</th></tr></thead>
+<tbody>
+<tr data-seg="14" data-seg-kind="table"><td><code>;</code> and newline (<code>\n</code>)</td><td>Command separators</td></tr>
+<tr data-seg="15" data-seg-kind="table"><td><code>&amp;&amp;</code>, <code>||</code></td><td>Logical operators: run the next command on success / on failure</td></tr>
+<tr data-seg="16" data-seg-kind="table"><td><code>$(cmd)</code>, <code>`cmd`</code></td><td><strong>Command substitution</strong>: replaced by the command's output, e.g. <code>ls $(whoami)</code> → <code>ls www-data</code></td></tr>
+<tr data-seg="17" data-seg-kind="table"><td><code>&gt;</code></td><td>Redirects stdout to a file</td></tr>
+</tbody></table></div>
+<p data-seg="18" data-seg-kind="prose">This is exactly why the <a href="03_web_http.html#prereq">lab prerequisites</a> ask you to know <code>&gt; &gt;&gt; | &amp;&amp; ; &amp;</code>: they are the grammar the attacker abuses.</p>
+<h2 data-seg="19" data-seg-kind="heading" id="find">Spotting a command injection</h2>
+<h3 data-seg="20" data-seg-kind="heading">Black-box (no source code)</h3>
+<ul>
+<li data-seg="21" data-seg-kind="list">Reason about the <strong>application logic</strong>: could this feature be implemented by calling an external program?</li>
+<li data-seg="22" data-seg-kind="list">Submit special characters: does the application throw an error or behave differently?</li>
+</ul>
+<h3 data-seg="23" data-seg-kind="heading">White-box (source available)</h3>
+<p data-seg="24" data-seg-kind="prose">The dangerous functions, called <strong>sinks</strong>, are easy to find. Search for every function that can run system commands. In PHP: <code>exec()</code>, <code>system()</code>, <code>popen()</code>, <code>eval()</code>, and the backtick operator <code>`…`</code>. Then check whether user input can reach them.</p>
+<h3 data-seg="25" data-seg-kind="heading">Confirming the suspicion</h3>
+<ul>
+<li data-seg="26" data-seg-kind="list">If errors are displayed, a non-existent command produces a recognisable shell error (<code>command not found</code>).</li>
+<li data-seg="27" data-seg-kind="list">If nothing is displayed, a <code>sleep 5</code> that visibly delays the response is a timing-based confirmation.</li>
+</ul>
+<div class="box note" data-seg="28" data-seg-kind="box"><b>Blind injection</b>
+When the injected command's output isn't returned in the page, the injection is called <strong>blind</strong>. The slides cover this case and the lab exercises in the PDF (slides 14–31). Know the definition and how a blind injection is confirmed (timing, as above).
+</div>
+<h2 data-seg="29" data-seg-kind="heading" id="code">Code injection</h2>
+<p data-seg="30" data-seg-kind="prose">Code injection works like command injection, except that the injected code is executed by the <strong>application's own interpreter</strong> instead of a shell.</p>
+<ul>
+<li data-seg="31" data-seg-kind="list">Entry points are functions or constructs that <strong>evaluate code dynamically</strong>, usually called <code>eval</code>, <code>evaluate</code> or <code>assert</code> in scripting languages.</li>
+<li data-seg="32" data-seg-kind="list">It is <strong>language-dependent</strong>: you need to know which language the app is written in.</li>
+<li data-seg="33" data-seg-kind="list">If you don't know, characters that are special in most languages reveal it by causing errors:
+    <ul>
+<li>single and double quotes <code>' "</code> reveal that input lands inside a string</li>
+<li>backtick <code>`</code> and dollar <code>$</code> are usually reserved and trigger errors</li>
+<li>backslash <code>\</code> (the escape character) also exposes injection inside strings</li>
+</ul>
+</li>
+</ul>
+<h2 data-seg="34" data-seg-kind="heading" id="php">PHP: <code>include</code> and Local File Inclusion</h2>
+<p data-seg="35" data-seg-kind="prose">Besides <code>eval</code>, PHP has another classic pitfall: the <code>include</code> statement, which <strong>executes another PHP file</strong>.</p>
+<pre data-seg="36" data-seg-kind="code"><code>&lt;?php include $_GET['page']; ?&gt;      <span class="c">// user controls which file is executed</span></code></pre>
+<ul>
+<li data-seg="37" data-seg-kind="list">If user input reaches <code>include</code> directly, an attacker can make the server execute <strong>arbitrary PHP files already on its filesystem</strong>. This is <strong>Local File Inclusion (LFI)</strong>.</li>
+<li data-seg="38" data-seg-kind="list">Including <em>remote</em> files (RFI) is also possible in principle, but it is <strong>disabled by default</strong> (<code>allow_url_include=Off</code>) for security reasons.</li>
+<li data-seg="39" data-seg-kind="list">LFI becomes code execution only if attacker-controlled PHP code (<code>&lt;?php … ?&gt;</code>) ends up in some file on the server. The slides name the two classic ways:
+    <ul>
+<li><strong>File upload</strong>: upload a file containing PHP code, then include it.</li>
+<li><strong>File poisoning</strong>: the user can get data written into a file the app later includes, e.g. <em>custom application logs</em> or <em>local database/cache files</em>. Nginx/Apache logs usually aren't readable by PHP.</li>
+</ul>
+</li>
+<li data-seg="40" data-seg-kind="list">A related flaw: uploaded files saved into a web-executable directory <strong>without enforcing their name or extension</strong>. A <code>.php</code> upload is then run directly by the web server.</li>
+</ul>
+<p data-seg="41" data-seg-kind="prose">The slides' tip: when you test, the simplest payload is a generic code-evaluation one, because many system functions are often disabled. Then check which functions are enabled.</p>
+<h2 data-seg="42" data-seg-kind="heading" id="fix">Fixes</h2>
+<div class="box tip" data-seg="43" data-seg-kind="box"><b>General rule</b>
+<ul>
+<li><strong>Avoid supplying user input to system functions.</strong> Use native library calls instead of shelling out.</li>
+<li><strong>Avoid generating code from user input.</strong> There is <em>always</em> a way to avoid dynamic code generation.</li>
+</ul>
+</div>
+<p data-seg="44" data-seg-kind="prose">If avoiding it is truly not an option:</p>
+<ul>
+<li data-seg="45" data-seg-kind="list"><strong>Strongly validate</strong> the input, using <strong>whitelists</strong> where possible (e.g. a hostname must match <code>^[a-zA-Z0-9.-]+$</code>; a page name must be one of <code>{home, about, contact}</code>).</li>
+<li data-seg="46" data-seg-kind="list">Use a <strong>proper escaping function</strong>, e.g. PHP's <code>escapeshellarg()</code>, which wraps the value in single quotes so the shell treats it as one literal argument.</li>
+</ul>
+<pre data-seg="47" data-seg-kind="code"><code><span class="g">// safer version of the ping example</span>
+$host = $_GET['host'];
+if (!filter_var($host, FILTER_VALIDATE_IP) &amp;&amp; !preg_match('/^[a-z0-9.-]+$/i', $host))
+    die("invalid host");
+system("ping -c 1 " . escapeshellarg($host));</code></pre>
+<ul>
+<li data-seg="48" data-seg-kind="list"><strong>Sandboxes</strong> run code in a restricted environment (e.g. without access to system functions). But it is often possible to <strong>escape</strong> them, and even well-tested sandboxes aren't completely secure. They are defence in depth, not a fix.</li>
+</ul>
+<p data-seg="49" data-seg-kind="prose">Also relevant from the theory lectures: run the web server with <strong>least privilege</strong> (<a href="11_design_principles.html">design principles</a>) so that a successful injection gains as little as possible.</p>
+<h2 data-seg="50" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="51" data-seg-kind="quiz-q">What is the difference between command injection and code injection?</summary><div data-seg="52" data-seg-kind="quiz-a">Command injection: input is executed by a system shell (via system/exec/popen/backticks). Code injection: input is executed by the application's language interpreter (eval/assert/include).</div></details>
+<details><summary data-seg="53" data-seg-kind="quiz-q">Why does <code>example.com;ls</code> work in the ping example?</summary><div data-seg="54" data-seg-kind="quiz-a">The string is concatenated into a shell command line, and the shell interprets <code>;</code> as a command separator, so <code>ls</code> runs as a second command.</div></details>
+<details><summary data-seg="55" data-seg-kind="quiz-q">What does <code>$(whoami)</code> do inside a shell command?</summary><div data-seg="56" data-seg-kind="quiz-a">Command substitution: it is replaced by the output of <code>whoami</code> before the outer command runs.</div></details>
+<details><summary data-seg="57" data-seg-kind="quiz-q">Name three PHP command-execution sinks.</summary><div data-seg="58" data-seg-kind="quiz-a"><code>system()</code>, <code>exec()</code>, <code>popen()</code> (also <code>passthru</code>, <code>shell_exec</code>, backticks; <code>eval</code> for code).</div></details>
+<details><summary data-seg="59" data-seg-kind="quiz-q">What is LFI and what does it need to become code execution?</summary><div data-seg="60" data-seg-kind="quiz-a">Local File Inclusion: user input controls the file passed to <code>include</code>. It needs attacker-controlled PHP code to be present in some local file, via an upload or file poisoning (logs, cache/db files).</div></details>
+<details><summary data-seg="61" data-seg-kind="quiz-q">How do you confirm a command injection when nothing is printed?</summary><div data-seg="62" data-seg-kind="quiz-a">Timing: inject <code>sleep 5</code> and see whether the response is delayed accordingly.</div></details>
+<details><summary data-seg="63" data-seg-kind="quiz-q">What does <code>escapeshellarg()</code> do?</summary><div data-seg="64" data-seg-kind="quiz-a">It quotes the string (single quotes, escaping embedded quotes) so the shell treats it as a single literal argument.</div></details>
+<details><summary data-seg="65" data-seg-kind="quiz-q">Why are sandboxes not a complete fix?</summary><div data-seg="66" data-seg-kind="quiz-a">Escapes are often possible; even tested sandboxes may have bugs. Avoiding dynamic execution is the real fix.</div></details>
+</div>
+<div class="pager"><a href="03_web_http.html"><small>← Previous</small>HTTP, PHP, sessions</a><a href="05_sql_injection.html"><small>Next →</small>SQL injection</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/04_command_injection.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

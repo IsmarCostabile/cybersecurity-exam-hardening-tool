@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>System Security Basics</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#ac">Access control in the kernel</a></li>
+<li><a href="#authn">Authentication &amp; user DB</a></li>
+<li><a href="#factors">Authentication factors</a></li>
+<li><a href="#online">Online vs offline attacks</a></li>
+<li><a href="#protect">Defences</a></li>
+<li><a href="#klein">Easy-to-guess passwords</a></li>
+<li><a href="#proactive">Proactive selection</a></li>
+<li><a href="#managers">Password managers &amp; alternatives</a></li>
+<li><a href="#other">Other tools</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 08 · Countermeasures: system security</div>
+<h1>System security basics: access control &amp; authentication</h1>
+<div class="src">Source: <code>070_systemSecurity.pdf</code> (18 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+The <strong>kernel</strong> performs access control on each system call, using three inputs: process <strong>credentials</strong>, resource <strong>permissions</strong> and the requested <strong>operation</strong>. Windows and Linux implement <strong>DAC</strong>. <strong>Authentication</strong> creates the user's first process; the privileged authenticator checks a <strong>user database</strong>, which is a prime target.
+<ul>
+<li>Factors: <em>something you know / have / are / where you are</em>.</li>
+<li>Password attacks are <strong>online</strong> (slow, easy to stop with delays and lockouts) or <strong>offline</strong> (billions of guesses per second once the DB is stolen; defend with <strong>salted hashing</strong> and <strong>good passwords</strong>).</li>
+<li>Klein's list catalogues easy-to-guess passwords. Proactive checking, password managers and mnemonics help.</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="ac">Access control in the kernel</h2>
+<p data-seg="3" data-seg-kind="prose">Access control is performed by the <strong>kernel</strong> when a process (subject) wants to access a resource (object) via a <strong>system call</strong>. Inputs:</p>
+<ul>
+<li data-seg="4" data-seg-kind="list">the process's <strong>credentials</strong> (their structure depends on the kernel),</li>
+<li data-seg="5" data-seg-kind="list">the resource's <strong>permissions</strong> (the "rights", seen from the resource),</li>
+<li data-seg="6" data-seg-kind="list">the <strong>type of access</strong> (the operation), given by the syscall's semantics.</li>
+</ul>
+<p data-seg="7" data-seg-kind="prose">Result: <strong>allowed</strong> means the syscall succeeds; <strong>denied</strong> means it returns an error (e.g. <code>EACCES</code>). Windows and Linux permission/credential systems implement <strong>Discretionary Access Control</strong>.</p>
+<h3 data-seg="8" data-seg-kind="heading">Filesystem access control</h3>
+<ul>
+<li data-seg="9" data-seg-kind="list">The permission structure depends on the OS. It's typically ACL-based but with <strong>limited expressiveness</strong>.</li>
+<li data-seg="10" data-seg-kind="list">For read/write on existing files, the check is typically done <strong>at open time</strong> (cf. <a href="11_design_principles.html#mediation">complete mediation</a>).</li>
+<li data-seg="11" data-seg-kind="list">It's very important: most data lives on filesystems, and in Unix "<strong>everything is a file</strong>". Details in <a href="14_unix_security.html">Unix security</a>.</li>
+</ul>
+<h2 data-seg="12" data-seg-kind="heading" id="authn">Authentication and the user database</h2>
+<p data-seg="13" data-seg-kind="prose">Authentication is the phase where the user is identified and <strong>the user's first process is created</strong>. Its credentials contain the user ID and possibly more (OS-dependent).</p>
+<ul>
+<li data-seg="14" data-seg-kind="list">The authenticating process is <strong>privileged</strong>: it can launch processes with <em>other</em> users' credentials. Regular processes can only launch processes with their own credentials.</li>
+<li data-seg="15" data-seg-kind="list">It checks against a <strong>user database</strong> containing the username, user ID and more, depending on the authentication type and on other features: account and password expiry, roles, groups, capabilities…</li>
+</ul>
+<div class="box warn" data-seg="16" data-seg-kind="box"><b>The user DB is a point of vulnerability</b>
+Whoever reads it can run <strong>brute-force, rainbow-table and dictionary attacks</strong>. You must protect both <strong>the DB itself</strong> (permissions) and <strong>the processes that access it</strong>: they need rights to the DB, so if they're vulnerable (e.g. a buffer overflow in <code>passwd</code>) the whole DB can leak.
+</div>
+<h2 data-seg="17" data-seg-kind="heading" id="factors">Authentication approaches</h2>
+<div class="tbl"><table>
+<thead><tr><th>Factor</th><th>Examples</th></tr></thead>
+<tbody>
+<tr data-seg="18" data-seg-kind="table"><td><strong>Something you know</strong></td><td>Password, PIN</td></tr>
+<tr data-seg="19" data-seg-kind="table"><td><strong>Something you have</strong></td><td>Smart card, e-token</td></tr>
+<tr data-seg="20" data-seg-kind="table"><td><strong>Something you are</strong> (biometric)</td><td>Fingerprint, iris, retina, face, hand geometry, voice, keystroke timing</td></tr>
+<tr data-seg="21" data-seg-kind="table"><td><strong>Physical position</strong></td><td>Only from the control room, only in the lab</td></tr>
+</tbody></table></div>
+<p data-seg="22" data-seg-kind="prose">Combining factors gives <strong>multi-factor authentication</strong>, an example of <a href="11_design_principles.html#depth">defence in depth</a>.</p>
+<h2 data-seg="23" data-seg-kind="heading" id="online">Password vulnerabilities: online vs. offline attacks</h2>
+<p data-seg="24" data-seg-kind="prose">The main vulnerabilities are <strong>default accounts and passwords</strong> and <strong>passwords that are too simple</strong>. Attacks typically need many attempts and are either <strong>online</strong> (trying to log in) or <strong>offline</strong> (with a copy of the user DB).</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Online</th><th>Offline</th></tr></thead>
+<tbody>
+<tr data-seg="25" data-seg-kind="table"><td>Tools</td><td>Scripts automating the normal login</td><td>Password crackers (brute force, more or less sophisticated), dictionaries, GPUs</td></tr>
+<tr data-seg="26" data-seg-kind="table"><td>Speed and volume</td><td>A few passwords per second, thousands at most</td><td><strong>Billions per second</strong>, depending on budget (cloud)</td></tr>
+<tr data-seg="27" data-seg-kind="table"><td>Attacker's advantage, defender's problem</td><td>No access to the user DB needed</td><td>Fast, parallelizable, effective, hard to counter once the DB is stolen</td></tr>
+<tr data-seg="28" data-seg-kind="table"><td>Defender's advantage, attacker's problem</td><td><strong>Easy to stop</strong> with proper configuration</td><td>Requires <strong>access to the user DB</strong></td></tr>
+</tbody></table></div>
+<h2 data-seg="29" data-seg-kind="heading" id="protect">Defences</h2>
+<h3 data-seg="30" data-seg-kind="heading">Against online attacks</h3>
+<p data-seg="31" data-seg-kind="prose">Authentication is done by the normal (configurable) login program. Simple configurations:</p>
+<ul>
+<li data-seg="32" data-seg-kind="list"><strong>log</strong> attempts;</li>
+<li data-seg="33" data-seg-kind="list"><strong>delay after each attempt</strong>, possibly <strong>exponentially growing</strong>;</li>
+<li data-seg="34" data-seg-kind="list"><strong>maximum failed attempts</strong>, then <strong>lock</strong> the account for a limited time or indefinitely. (Careful: an indefinite lockout lets an attacker DoS legitimate users.)</li>
+</ul>
+<h3 data-seg="35" data-seg-kind="heading">Against offline attacks</h3>
+<ul>
+<li data-seg="36" data-seg-kind="list">Protect the user DB with <strong>access control</strong>. Whether that's enough depends on the criticality.</li>
+<li data-seg="37" data-seg-kind="list"><strong>Defence in depth</strong>: assume the attacker <em>will</em> get the DB. Then use cryptography: <strong>hashing, with salting against rainbow tables</strong>. It is <strong>low-cost and highly effective</strong> (see <a href="18_crypto.html">cryptography</a>).</li>
+<li data-seg="38" data-seg-kind="list">Users must still choose <strong>good passwords</strong>, because brute force is <em>always</em> possible once the DB is stolen.</li>
+</ul>
+<div class="box note" data-seg="39" data-seg-kind="box"><b>Why salt?</b>
+A <strong>salt</strong> is a random value stored next to each hash: <code>H(salt ‖ password)</code>. Identical passwords then produce different hashes, and precomputed rainbow tables become useless, since they would have to be rebuilt for every salt. Linux <code>/etc/shadow</code> stores <code>$id$salt$hash</code>.
+</div>
+<h2 data-seg="40" data-seg-kind="heading" id="klein">Klein's easy-to-guess passwords</h2>
+<p data-seg="41" data-seg-kind="prose">Passwords that crackers try first:</p>
+<ol>
+<li data-seg="42" data-seg-kind="list">Based on <strong>account names</strong> (name + number, name surrounded by delimiters)</li>
+<li data-seg="43" data-seg-kind="list">Based on <strong>user names</strong> (repeated initials, all lower/upper case, reversed, first initial + reversed last name)</li>
+<li data-seg="44" data-seg-kind="list">Based on <strong>computer names</strong></li>
+<li data-seg="45" data-seg-kind="list"><strong>Dictionary words</strong></li>
+<li data-seg="46" data-seg-kind="list">Reversed dictionary words</li>
+<li data-seg="47" data-seg-kind="list">Dictionary words with some or all letters capitalized</li>
+<li data-seg="48" data-seg-kind="list">Reversed dictionary words with capitals</li>
+<li data-seg="49" data-seg-kind="list">Dictionary words with letters turned into control characters</li>
+<li data-seg="50" data-seg-kind="list"><strong>Leet substitutions</strong>: a→2/4, e→3, h→4, i→1, l→1, o→0, s→5/$, z→5</li>
+<li data-seg="51" data-seg-kind="list">Conjugations or declensions of dictionary words</li>
+<li data-seg="52" data-seg-kind="list"><strong>Keyboard patterns</strong> (qwerty…)</li>
+<li data-seg="53" data-seg-kind="list"><strong>Shorter than six characters</strong></li>
+<li data-seg="54" data-seg-kind="list">Only digits</li>
+<li data-seg="55" data-seg-kind="list">Only upper- or lowercase, or letters+numbers, or letters+punctuation</li>
+<li data-seg="56" data-seg-kind="list">Licence-plate-like</li>
+<li data-seg="57" data-seg-kind="list">Acronyms (ACM, IEEE, USA…)</li>
+<li data-seg="58" data-seg-kind="list"><strong>Passwords used in the past</strong></li>
+<li data-seg="59" data-seg-kind="list">Concatenations of dictionary words</li>
+<li data-seg="60" data-seg-kind="list">Dictionary words preceded or followed by digits, punctuation or spaces</li>
+<li data-seg="61" data-seg-kind="list">Dictionary words with vowels deleted</li>
+<li data-seg="62" data-seg-kind="list">Dictionary words with spaces deleted</li>
+<li data-seg="63" data-seg-kind="list">Too many characters in common with the previous password</li>
+</ol>
+<h2 data-seg="64" data-seg-kind="heading" id="proactive">Proactive password selection</h2>
+<ul>
+<li data-seg="65" data-seg-kind="list">Force users to choose good passwords: when a password is changed, run a <strong>quick, mild password cracker</strong> on it and reject it if cracked; or give <strong>feedback on password strength</strong>.</li>
+<li data-seg="66" data-seg-kind="list">The downside: long, complex, frequently changed passwords go <strong>against usability</strong>. Users see the constraints as a problem and write passwords on <strong>post-its</strong> on the monitor or under the keyboard.</li>
+<li data-seg="67" data-seg-kind="list">Find a <strong>compromise</strong> based on the account's criticality and the type of users.</li>
+</ul>
+<h2 data-seg="68" data-seg-kind="heading" id="managers">Password managers and alternatives</h2>
+<p data-seg="69" data-seg-kind="prose">A <strong>password manager</strong> stores usernames and passwords <strong>encrypted</strong>, so one master password unlocks them all (KeePass, Gorilla…). Features:</p>
+<ul>
+<li data-seg="70" data-seg-kind="list"><strong>configurable iterated encryption</strong>, against brute force on the master password;</li>
+<li data-seg="71" data-seg-kind="list">copy-paste, autotype, browser autofill, URL metadata;</li>
+<li data-seg="72" data-seg-kind="list">password strength meter, random password generation;</li>
+<li data-seg="73" data-seg-kind="list">open vs. closed source; multiplatform, mobile;</li>
+<li data-seg="74" data-seg-kind="list">cloud sync of the DB;</li>
+<li data-seg="75" data-seg-kind="list">a random <strong>key file</strong> on a USB stick as (co-)master secret;</li>
+<li data-seg="76" data-seg-kind="list">DB-less variants: passwords derived by <em>hash(URL, master password)</em>.</li>
+</ul>
+<h3 data-seg="77" data-seg-kind="heading">Criticalities</h3>
+<ul>
+<li data-seg="78" data-seg-kind="list">DB published (e.g. in the cloud) + <strong>weak master password</strong>: offline attack. Add a local random key file.</li>
+<li data-seg="79" data-seg-kind="list"><strong>Unlocked DB + unlocked desktop.</strong></li>
+<li data-seg="80" data-seg-kind="list">Another program can attach to the manager <strong>as a debugger</strong> and dump the DB or master password (recent OSes protect against this, e.g. Yama ptrace restrictions).</li>
+<li data-seg="81" data-seg-kind="list">An <strong>untrusted</strong> program acting as password manager.</li>
+</ul>
+<h3 data-seg="82" data-seg-kind="heading">Alternatives</h3>
+<ul>
+<li data-seg="83" data-seg-kind="list"><strong>PasswordCard</strong> (passwordcard.org): a grid of random characters generated from a key, which needn't be secret. You remember only a starting cell and direction for each password.</li>
+<li data-seg="84" data-seg-kind="list"><strong>Mnemonics</strong> (good for master passwords): pick a seed such as a childhood quote (with non-dictionary words), a song or a poem, then apply a rule (e.g. the second letter of each word).</li>
+</ul>
+<h2 data-seg="85" data-seg-kind="heading" id="other">Other important tools</h2>
+<ul>
+<li data-seg="86" data-seg-kind="list"><strong>Hardening and patching</strong> (see <a href="15_hardening.html">hardening</a>)</li>
+<li data-seg="87" data-seg-kind="list"><strong>Logging</strong></li>
+<li data-seg="88" data-seg-kind="list"><strong>Auditing</strong>: <strong>SIEM</strong> (Security Information and Event Management), <strong>vulnerability assessment</strong>, <strong>penetration testing</strong></li>
+</ul>
+<h2 data-seg="89" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="90" data-seg-kind="quiz-q">What are the three inputs to kernel access control?</summary><div data-seg="91" data-seg-kind="quiz-a">Process credentials, resource permissions, and the requested operation (given by the syscall semantics).</div></details>
+<details><summary data-seg="92" data-seg-kind="quiz-q">Why is the authentication process privileged?</summary><div data-seg="93" data-seg-kind="quiz-a">It must create processes with the authenticated user's credentials, i.e. credentials different from its own.</div></details>
+<details><summary data-seg="94" data-seg-kind="quiz-q">Why is <code>passwd</code> a risk for the user DB?</summary><div data-seg="95" data-seg-kind="quiz-a">It needs write access to the DB; if it's vulnerable (e.g. a buffer overflow), an attacker can use it to reveal or modify the whole DB.</div></details>
+<details><summary data-seg="96" data-seg-kind="quiz-q">Compare online and offline attacks.</summary><div data-seg="97" data-seg-kind="quiz-a">Online: tries real logins, slow, needs no DB, easily stopped by delays and lockouts. Offline: needs the DB, extremely fast and parallel (GPU/cloud), hard to counter once the DB is stolen.</div></details>
+<details><summary data-seg="98" data-seg-kind="quiz-q">How do you defend against offline attacks?</summary><div data-seg="99" data-seg-kind="quiz-a">Protect the DB with access control, assume it may leak anyway (defence in depth), so store salted hashes; and ensure users pick strong passwords.</div></details>
+<details><summary data-seg="100" data-seg-kind="quiz-q">Name four authentication factor categories.</summary><div data-seg="101" data-seg-kind="quiz-a">Something you know, have, are (biometrics), and physical position.</div></details>
+<details><summary data-seg="102" data-seg-kind="quiz-q">What's the usability problem with strict password rules?</summary><div data-seg="103" data-seg-kind="quiz-a">Users write passwords down (post-its) or reuse patterns, undermining security. A compromise based on criticality is needed.</div></details>
+<details><summary data-seg="104" data-seg-kind="quiz-q">Give two password manager risks.</summary><div data-seg="105" data-seg-kind="quiz-a">A weak master password on a published DB; an unlocked DB on an unlocked desktop; malware attaching as a debugger; an untrusted manager software.</div></details>
+</div>
+<div class="pager"><a href="12_models.html"><small>← Previous</small>AAA, DAC, MAC models</a><a href="14_unix_security.html"><small>Next →</small>Unix/Linux security</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/13_system_security.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

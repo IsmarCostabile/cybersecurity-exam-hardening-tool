@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Network Vulnerabilities</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#intro">Protocols are the problem</a></li>
+<li><a href="#lan">LAN, sniffing, MAC flood</a></li>
+<li><a href="#arp">ARP poisoning</a></li>
+<li><a href="#mitm">Man-in-the-Middle</a></li>
+<li><a href="#dos">DoS, IP spoofing, TCP reset</a></li>
+<li><a href="#hijack">TCP session hijacking</a></li>
+<li><a href="#dns">DNS spoofing &amp; poisoning</a></li>
+<li><a href="#kaminsky">Kaminsky attack</a></li>
+<li><a href="#dnssec">DNSSEC</a></li>
+<li><a href="#ddos">DDoS: SYN flood, amplification</a></li>
+<li><a href="#route">Route hijacking &amp; BGP</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 04 · Vulnerabilities &amp; threats</div>
+<h1>Network vulnerabilities</h1>
+<div class="src">Source: <code>050_vulnerabiliyNetwork.pdf</code> (48 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+Most network vulnerabilities are <strong>protocol</strong> vulnerabilities: cleartext, unauthenticated, <strong>stateless</strong> designs. On a LAN:
+<ul>
+<li><strong>MAC flooding</strong> turns a switch into a hub.</li>
+<li><strong>ARP poisoning</strong> (unsolicited ARP replies are accepted) enables <strong>MitM</strong>, single-host DoS, IP spoofing and <strong>TCP session hijacking</strong>.</li>
+<li>A forged <strong>TCP RST</strong> kills sessions even across the Internet (dangerous for BGP).</li>
+</ul>
+DNS is unauthenticated:
+<ul>
+<li><strong>Spoofing</strong> (answer first), <strong>cache poisoning</strong>, <strong>pharming</strong> via additional records.</li>
+<li>The <strong>Kaminsky attack</strong> makes guessing the 16-bit ID easy. The fix is a <strong>random source port</strong>; the real fix is <strong>DNSSEC</strong>, which provides authenticity and integrity but not confidentiality.</li>
+</ul>
+DDoS: <strong>SYN flood</strong> exhausts connection state; <strong>DNS amplification</strong> exhausts bandwidth (×66). <strong>Route hijacking</strong> attracts traffic; the BGP <em>"biggest security hole"</em> uses AS-path loop avoidance to get an <strong>inter-domain MitM</strong>.
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="intro">Devices vs. protocols</h2>
+<p data-seg="3" data-seg-kind="prose">Network devices can be vulnerable through wrong protocol implementations (standards always leave decisions to the implementer) or firmware bugs (e.g. buffer overflows). This lecture focuses on vulnerabilities <strong>not tied to implementation</strong>: those are mostly vulnerabilities <strong>of the protocols themselves</strong>.</p>
+<p data-seg="4" data-seg-kind="prose">Why aren't protocols secure by design? Putting security into a protocol <strong>forces every implementation</strong> to implement it, which is costly, inefficient and not always needed.</p>
+<ul>
+<li data-seg="5" data-seg-kind="list"><strong>Cleartext, unauthenticated protocols</strong>: with a sniffer (Wireshark; more sophisticated tools such as ettercap and dsniff) it's easy to reconstruct TCP sessions and find passwords, and it's easy to <strong>inject packets</strong> that appear to come from another machine.</li>
+</ul>
+<h2 data-seg="6" data-seg-kind="heading" id="lan">LAN vs. Internet, sniffing, switched networks</h2>
+<p data-seg="7" data-seg-kind="prose">Many vulnerable protocols are a threat only if the attacker is <strong>"present" on a LAN</strong> that the traffic crosses, either physically (Ethernet/Wi-Fi) or by <strong>remotely controlling a machine</strong> there (a PC or a network device). Critical zones are the user's LAN, a server-farm LAN (e.g. web hosting), and an intermediate ISP's LAN.</p>
+<p data-seg="8" data-seg-kind="prose">These are threats only if <strong>we don't trust the environment</strong> and <strong>traffic is sniffable</strong>. Sniffing was easy on old broadcast networks (10base2, 10baseT with hubs) and is a little harder on switched networks.</p>
+<p data-seg="9" data-seg-kind="prose">"You can't sniff on a switched network" is a myth: switched networks are <strong>very vulnerable</strong>.</p>
+<h3 data-seg="10" data-seg-kind="heading">MAC flooding</h3>
+<p data-seg="11" data-seg-kind="prose">When a switch's <strong>source address table</strong> (CAM table) is full, it <strong>behaves like a hub</strong> and floods every frame to all ports, so the sniffer sees everything. It's very invasive: some switches crash, and the activity LEDs show abnormally heavy traffic.</p>
+<h3 data-seg="12" data-seg-kind="heading">Terminology</h3>
+<ul>
+<li data-seg="13" data-seg-kind="list"><strong>Spoofing / forgery</strong>: used almost interchangeably for illicit changes to data, typically packet or message header fields such as the source address.</li>
+<li data-seg="14" data-seg-kind="list"><strong>Poisoning</strong>: altering a <strong>cache</strong> or other state.</li>
+</ul>
+<h2 data-seg="15" data-seg-kind="heading" id="arp">ARP poisoning (ARP spoofing)</h2>
+<p data-seg="16" data-seg-kind="prose">ARP implementations are <strong>stateless</strong> (by the standard, practically all of them). They <strong>update the ARP cache every time they receive an ARP reply, even without having sent a request</strong>. So you can poison a cache by sending <strong>gratuitous ARP replies</strong>.</p>
+<figure data-seg="17" data-seg-kind="figure">
+<svg aria-label="ARP poisoning MitM" role="img" viewbox="0 0 720 230">
+<defs><marker id="a9" markerheight="7" markerwidth="7" orient="auto" refx="9" refy="5" viewbox="0 0 10 10"><path class="acc" d="M0,0 L10,5 L0,10 z"></path></marker></defs>
+<rect class="box-s" height="50" rx="8" width="130" x="30" y="30"></rect><text font-weight="600" text-anchor="middle" x="95" y="60">Alice</text>
+<rect class="box-s" height="50" rx="8" width="130" x="560" y="30"></rect><text font-weight="600" text-anchor="middle" x="625" y="60">Bob</text>
+<rect class="box-w" height="50" rx="8" width="130" x="295" y="150"></rect><text font-weight="600" text-anchor="middle" x="360" y="172">Cindy</text><text class="muted" font-size="11" text-anchor="middle" x="360" y="190">acts as router</text>
+<path class="line" d="M160 50 H558" stroke-dasharray="5 4" stroke-width="1.5"></path><text class="muted" font-size="12" text-anchor="middle" x="360" y="42">regular traffic (before)</text>
+<path d="M120 80 L300 152" fill="none" marker-end="url(#a9)" stroke="var(--warn)" stroke-width="2"></path>
+<path d="M420 152 L600 80" fill="none" marker-end="url(#a9)" stroke="var(--warn)" stroke-width="2"></path>
+<text font-size="12" x="120" y="135">Alice's cache:</text><text class="muted" font-size="12" x="120" y="150">Bob's IP → Cindy's MAC</text>
+<text font-size="12" x="510" y="135">Bob's cache:</text><text class="muted" font-size="12" x="510" y="150">Alice's IP → Cindy's MAC</text>
+</svg>
+<figcaption>Cindy sends gratuitous replies to both, then forwards frames between them, even with a single interface</figcaption>
+</figure>
+<ul>
+<li data-seg="18" data-seg-kind="list">It is visible from the poisoned machine (<code>arp -a</code> shows the wrong MAC).</li>
+<li data-seg="19" data-seg-kind="list"><strong>Static ARP entries</strong> solve it, but they make administration impossible at scale.</li>
+<li data-seg="20" data-seg-kind="list"><strong>IPv6</strong> replaces ARP with <strong>Neighbor Discovery</strong> (RFC 4861): Neighbor Solicitation ≡ ARP request, Neighbor Advertisement ≡ ARP reply. It's cached and stateless, so it has the <strong>same security problems</strong>. The secure variant is <strong>SeND</strong> (Secure Neighbor Discovery).</li>
+</ul>
+<h2 data-seg="21" data-seg-kind="heading" id="mitm">Man-in-the-Middle (MitM)</h2>
+<div class="tbl"><table>
+<thead><tr><th>Passive MitM</th><th>Active MitM</th></tr></thead>
+<tbody><tr data-seg="22" data-seg-kind="table"><td>Only <strong>sniffing</strong></td><td>Also <strong>modifies data</strong>. Simple for UDP; for TCP it needs complex <strong>sequence number</strong> management.</td></tr></tbody>
+</table></div>
+<p data-seg="23" data-seg-kind="prose"><strong>Active/passive is relative to a stack layer.</strong> A MitM can be active below some level and passive above it. ARP poisoning is <strong>active at layers 1–2</strong> (it changes MAC addresses) but doesn't affect layer-3 addresses (it may or may not touch TTL/checksum), and it can be used for <strong>passive sniffing of UDP data</strong> at layer 4.</p>
+<h2 data-seg="24" data-seg-kind="heading" id="dos">DoS, IP spoofing, TCP reset</h2>
+<h3 data-seg="25" data-seg-kind="heading">Denial of Service on a LAN</h3>
+<ul>
+<li data-seg="26" data-seg-kind="list">DoS of the whole LAN is rarely done by saturating the network. It's easier to saturate host resources, e.g. a <strong>broadcast storm</strong>: every broadcast received is an interrupt for each machine.</li>
+<li data-seg="27" data-seg-kind="list">A <strong>single machine</strong> can be cut off with ARP poisoning: hijack its traffic without forwarding it, or forward it selectively.</li>
+</ul>
+<h3 data-seg="28" data-seg-kind="heading">IP address spoofing</h3>
+<p data-seg="29" data-seg-kind="prose">Changing your IP to impersonate another machine is easy, and ARP poisoning can neutralize the real owner (single-host DoS). But <strong>you never receive the replies</strong> unless you also ARP-poison the peer. On the Internet, getting the replies requires <strong>attacking routing</strong>.</p>
+<h3 data-seg="30" data-seg-kind="heading">TCP reset (TCP DoS)</h3>
+<p data-seg="31" data-seg-kind="prose">An active TCP session can be torn down by forging a packet with the correct <strong>4-tuple</strong> &lt;src IP, src port, dst IP, dst port&gt;, the <strong>RST flag</strong> set, and a suitable <strong>sequence number</strong>. It <strong>works across the Internet</strong> because no reply is needed.</p>
+<p data-seg="32" data-seg-kind="prose">The most critical TCP sessions are <strong>BGP</strong>'s: resetting them makes whole parts of the Internet unreachable. The countermeasure is the <strong>TCP MD5 signature option</strong> (Cisco), which authenticates TCP headers. It's a general method but is used essentially only for BGP.</p>
+<h2 data-seg="33" data-seg-kind="heading" id="hijack">TCP session hijacking</h2>
+<p data-seg="34" data-seg-kind="prose">The goal: turn a TCP session <strong>A↔B</strong> into a session <strong>C↔B</strong> without B noticing.</p>
+<ol>
+<li data-seg="35" data-seg-kind="list"><strong>Phase 1</strong>: passive MitM via ARP poisoning. C learns the sequence numbers.</li>
+<li data-seg="36" data-seg-kind="list"><strong>Phase 2</strong> (stealing the session): A receives a <strong>reset</strong> (TCP DoS on A); C keeps ARP-poisoning B and <strong>continues the session in A's place using A's sequence numbers</strong>. B doesn't notice the change of subject.</li>
+</ol>
+<h3 data-seg="37" data-seg-kind="heading">Active TCP MitM</h3>
+<ul>
+<li data-seg="38" data-seg-kind="list"><strong>Modifying</strong> single bytes (no insertions or deletions) causes no sequence number issues.</li>
+<li data-seg="39" data-seg-kind="list"><strong>Inserting</strong> bytes: B ACKs sequence numbers the source never sent. The MitM drops those ACKs and <strong>shifts sequence numbers</strong> in later packets (the technique NAT already uses for FTP).</li>
+<li data-seg="40" data-seg-kind="list"><strong>Resynchronization</strong> (stop poisoning but keep A↔B alive): (1) lose some of the source's characters, which is protocol-dependent (e.g. in telnet the user briefly misses some echoes); or (2) send a TCP SYN, which is implementation-dependent and no longer possible since it's now considered a vulnerability.</li>
+</ul>
+<h2 data-seg="41" data-seg-kind="heading" id="dns">DNS vulnerabilities</h2>
+<p data-seg="42" data-seg-kind="prose">The DNS protocol is <strong>not authenticated</strong>.</p>
+<ul>
+<li data-seg="43" data-seg-kind="list"><strong>Spoofing</strong>: <strong>answer before the real server</strong>. The protocol is slow, and requests are easy to intercept (e.g. with ARP poisoning), so this works on the local network. It's one of the most dangerous threats to the web.</li>
+<li data-seg="44" data-seg-kind="list">If we can't trust DNS, we must <strong>authenticate the (web) server</strong> (TLS/HTTPS) or <strong>authenticate DNS</strong> (DNSSEC).</li>
+</ul>
+<p data-seg="45" data-seg-kind="prose">Background: a <em>resolver</em> asks a <strong>recursive</strong> name server, which walks the hierarchy (root "" → <code>edu</code> → <code>berkeley.edu</code> → <code>ee.berkeley.edu</code>) and <strong>caches</strong> the answers.</p>
+<h3 data-seg="46" data-seg-kind="heading">DNS cache poisoning</h3>
+<p data-seg="47" data-seg-kind="prose">The goal is to modify a DNS server's cache <strong>from anywhere on the Internet</strong>, so that later queries get the attacker's IP. It normally requires the name server to serve <strong>recursive</strong> queries.</p>
+<h3 data-seg="48" data-seg-kind="heading">DNS pharming (additional-records abuse)</h3>
+<p data-seg="49" data-seg-kind="prose">Some "gullible" name servers cached whatever was in the <strong>additional records</strong> section, even records unrelated to the query. Additional records should only resolve names mentioned in other sections (e.g. the NS hostnames in the answer). Today all name servers check the <strong>consistency</strong> of additional records.</p>
+<h2 data-seg="50" data-seg-kind="heading" id="kaminsky">The Kaminsky vulnerability (2008)</h2>
+<p data-seg="51" data-seg-kind="prose">The attacker impersonates an authoritative server toward the victim recursive NS and has to <strong>answer before the real server</strong>. The victim accepts a reply only if <strong>all</strong> of these match:</p>
+<div class="tbl"><table>
+<thead><tr><th>Condition</th><th>Difficulty for the attacker</th></tr></thead>
+<tbody>
+<tr data-seg="52" data-seg-kind="table"><td>Correct source IP</td><td><strong>Easy</strong> (spoofing)</td></tr>
+<tr data-seg="53" data-seg-kind="table"><td>Correct resource record (question)</td><td><strong>Easy</strong>: the attacker <em>triggers</em> the queries themselves (e.g. random non-existent subnames, so the answer is never already cached)</td></tr>
+<tr data-seg="54" data-seg-kind="table"><td>Correct query ID</td><td>Only <strong>16 bits</strong>, often predictable (poor RNG): <strong>brute-forceable</strong></td></tr>
+<tr data-seg="55" data-seg-kind="table"><td>Correct ports</td><td>In vulnerable implementations the <strong>source port was fixed</strong></td></tr>
+</tbody></table></div>
+<ul>
+<li data-seg="56" data-seg-kind="list">The attacker can send <strong>many replies</strong>; the probabilistic analysis is a variant of the <strong>birthday attack</strong> (see <a href="18_crypto.html">cryptography</a>).</li>
+<li data-seg="57" data-seg-kind="list"><strong>Countermeasure</strong>: use the <strong>source port as an extension of the ID</strong>, chosen randomly. That makes the attack about <strong>65,000× harder</strong>.</li>
+<li data-seg="58" data-seg-kind="list">Impact in October 2008: 39% of products known vulnerable, 11% known safe, 50% unknown. Today most installations are safe, but random ports aren't always possible (NS efficiency, OS limits, NAT).</li>
+</ul>
+<h2 data-seg="59" data-seg-kind="heading" id="dnssec">DNSSEC</h2>
+<ul>
+<li data-seg="60" data-seg-kind="list">Adds <strong>authenticity and integrity</strong> to DNS data, <strong>not confidentiality</strong>.</li>
+<li data-seg="61" data-seg-kind="list">It <strong>signs RRsets</strong> (sets of records with the same name and type). Zone public keys are published as <strong>DNSKEY</strong> records, and verification follows a <strong>chain of trust from the root</strong>.</li>
+<li data-seg="62" data-seg-kind="list">It also authenticates the <strong>non-existence</strong> of a name.</li>
+<li data-seg="63" data-seg-kind="list"><strong>Adoption</strong>: the root is signed and about 94% of TLDs are, but only about 5% of <code>.com</code> domains; about 40% of users use fully validating resolvers.</li>
+</ul>
+<div class="tbl"><table>
+<thead><tr><th>Often not used when…</th><th>Useful when…</th></tr></thead>
+<tbody><tr data-seg="64" data-seg-kind="table">
+<td>
+<ul>
+<li>The application already has strong independent authentication (HTTPS: TLS authenticates the server against the name)</li>
+<li>Closed, controlled environments (trusted resolver, authenticated channel)</li>
+<li>A DNS error has limited impact; the cost isn't worth it</li>
+</ul>
+It does <strong>not</strong> protect against registrar or signing-key compromise, end-server compromise, DDoS, or loss of query confidentiality.
+</td>
+<td>
+<ul>
+<li>DNS data drives a <strong>security decision</strong>: <strong>DANE/TLSA</strong> (TLS cert info in DNS, used a lot for SMTP), <strong>SSHFP</strong> (SSH key fingerprints, avoids trust-on-first-use), <strong>IPSECKEY</strong></li>
+<li>Critical, high-value infrastructure (government, finance, identity)</li>
+<li>Service discovery where MX/SRV matter</li>
+<li>Defence in depth</li>
+</ul>
+</td>
+</tr></tbody></table></div>
+<h2 data-seg="65" data-seg-kind="heading" id="ddos">Distributed DoS</h2>
+<h3 data-seg="66" data-seg-kind="heading">SYN flood</h3>
+<p data-seg="67" data-seg-kind="prose">The goal is to <strong>exhaust server resources</strong> by forcing it to allocate many TCP connections. The attacker sends SYNs with <strong>spoofed, random source IPs</strong> (it doesn't need the SYN+ACK). For each SYN the server allocates buffers, replies SYN+ACK, waits for an ACK, and <strong>keeps the state until timeout</strong>. It's hard to avoid; mitigations make careful use of resources on SYN arrival (<strong>SYN cookies, SYN proxy</strong>; see <a href="16_firewall.html">firewalls</a>).</p>
+<h3 data-seg="68" data-seg-kind="heading">DNS amplification</h3>
+<p data-seg="69" data-seg-kind="prose">The goal is to <strong>saturate the victim's bandwidth</strong>. The attacker sends DNS queries with the <strong>victim's IP as source</strong>, and the DNS servers reply to the victim. The query is crafted for a <strong>large response</strong>: classic DNS allows at most 512 B, but EDNS (RFC 6891, used e.g. by DNSSEC) allows up to 4096 B. That's an amplification of about <strong>×66</strong> (60 B → 4 KB).</p>
+<h2 data-seg="70" data-seg-kind="heading" id="route">Route hijacking and BGP</h2>
+<p data-seg="71" data-seg-kind="prose"><strong>Route hijacking</strong>: a router X controlled by the attacker <strong>announces a route r it shouldn't</strong>. Effect: X "sucks in" all packets for r, except where announcements of r are closer (e.g. from the legitimate owner). The network splits into <strong>attraction basins</strong>. The same mechanism is used <strong>legitimately for anycast</strong>.</p>
+<ul>
+<li data-seg="72" data-seg-kind="list"><strong>Intra-domain</strong> (OSPF, RIP…): it's the ISP's security problem, solvable by the ISP's SOC/CSIRT. ISPs even use it on purpose against DDoS (<strong>blackholing</strong>).</li>
+<li data-seg="73" data-seg-kind="list"><strong>Inter-domain (BGP)</strong>: there's no real central authority. Hijacks are often configuration errors, legitimate for anycast (e.g. root name servers), and observed with unassigned addresses or very generic routes used for spam and then withdrawn.</li>
+</ul>
+<h3 data-seg="74" data-seg-kind="heading">Contrasting a hijack</h3>
+<p data-seg="75" data-seg-kind="prose">Announce <strong>more specific routes</strong> covering the attacked prefix. Example: attacker A announces <code>193.200.100.0/23</code> belonging to ISP X. X announces <code>193.200.100.0/24</code> and <code>193.200.101.0/24</code>, and by the <strong>longest-prefix match</strong> rule routers prefer them.</p>
+<h3 data-seg="76" data-seg-kind="heading">The Internet's "biggest security hole" (Kapela &amp; Pilosov, 2008)</h3>
+<p data-seg="77" data-seg-kind="prose">The goal is an <strong>inter-domain MitM</strong>. In a standard hijack, C <em>can't</em> forward intercepted traffic to the victim B, because its packets would come back to C through the hijacked basin.</p>
+<p data-seg="78" data-seg-kind="prose"><strong>Idea</strong>: protect the routers on the path from C to B so that they keep using the legitimate route, using BGP <strong>loop avoidance</strong>:</p>
+<ol>
+<li data-seg="79" data-seg-kind="list"><code>traceroute</code> toward the victim;</li>
+<li data-seg="80" data-seg-kind="list">find all the ASes on that path (e.g. <code>mtr -z</code>);</li>
+<li data-seg="81" data-seg-kind="list">announce the hijack with <strong>all those ASes inserted in the AS-path</strong>, so they ignore the announcement as a loop;</li>
+<li data-seg="82" data-seg-kind="list">add a static route to the first hop toward the victim.</li>
+</ol>
+<p data-seg="83" data-seg-kind="prose">The whole attraction basin sends traffic to C, and C forwards it to B through the protected path. It has been <strong>observed in the wild</strong> (e.g. the 2013 Belarus/Iceland hijacks).</p>
+<h2 data-seg="84" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="85" data-seg-kind="quiz-q">Why aren't protocols simply designed securely?</summary><div data-seg="86" data-seg-kind="quiz-a">Security in the protocol forces every implementation to support it, which is costly, inefficient and not always needed.</div></details>
+<details><summary data-seg="87" data-seg-kind="quiz-q">What does MAC flooding achieve?</summary><div data-seg="88" data-seg-kind="quiz-a">It fills the switch's source address table, so the switch floods frames to all ports like a hub, allowing sniffing.</div></details>
+<details><summary data-seg="89" data-seg-kind="quiz-q">Why does ARP poisoning work?</summary><div data-seg="90" data-seg-kind="quiz-a">ARP is stateless: hosts update their cache on any ARP reply, even unsolicited (gratuitous) ones.</div></details>
+<details><summary data-seg="91" data-seg-kind="quiz-q">Is IPv6 immune to ARP-style attacks?</summary><div data-seg="92" data-seg-kind="quiz-a">No. Neighbor Discovery has the same stateless, cached behaviour; SeND is the secure version.</div></details>
+<details><summary data-seg="93" data-seg-kind="quiz-q">What does a forged TCP RST need, and why does it work across the Internet?</summary><div data-seg="94" data-seg-kind="quiz-a">The correct 4-tuple, the RST flag, and an acceptable sequence number. It needs no reply, so the attacker doesn't have to be on-path.</div></details>
+<details><summary data-seg="95" data-seg-kind="quiz-q">Describe the two phases of TCP session hijacking.</summary><div data-seg="96" data-seg-kind="quiz-a">1) Passive MitM via ARP poisoning to learn the sequence numbers. 2) Reset A, keep poisoning B, continue the session as A with A's sequence numbers.</div></details>
+<details><summary data-seg="97" data-seg-kind="quiz-q">Which fields must a spoofed DNS reply match, and which were easy in Kaminsky's attack?</summary><div data-seg="98" data-seg-kind="quiz-a">Source IP (easy, spoofed), resource record (easy, attacker-triggered), query ID (16 bits, brute-forceable), ports (the source port was fixed). Fix: randomize the source port too.</div></details>
+<details><summary data-seg="99" data-seg-kind="quiz-q">What does DNSSEC provide and not provide?</summary><div data-seg="100" data-seg-kind="quiz-a">It provides authenticity and integrity of DNS data, including authenticated non-existence. It doesn't provide confidentiality, DDoS protection, or protection from registrar or key compromise.</div></details>
+<details><summary data-seg="101" data-seg-kind="quiz-q">SYN flood vs. DNS amplification: what resource does each exhaust?</summary><div data-seg="102" data-seg-kind="quiz-a">SYN flood: server connection state (memory). DNS amplification: the victim's network bandwidth.</div></details>
+<details><summary data-seg="103" data-seg-kind="quiz-q">How can an ISP counter a BGP hijack of its /23?</summary><div data-seg="104" data-seg-kind="quiz-a">Announce the two covering /24s; longest-prefix match makes routers prefer them.</div></details>
+<details><summary data-seg="105" data-seg-kind="quiz-q">What trick enables an inter-domain BGP MitM?</summary><div data-seg="106" data-seg-kind="quiz-a">Insert the ASes on the attacker→victim path into the hijack's AS-path, so loop avoidance makes them ignore it; the attacker can then forward intercepted traffic to the victim.</div></details>
+</div>
+<div class="pager"><a href="08_buffer_overflow.html"><small>← Previous</small>Buffer overflow</a><a href="10_pianificazione.html"><small>Next →</small>Security planning</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/09_vuln_network.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

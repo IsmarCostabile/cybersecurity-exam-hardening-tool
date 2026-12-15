@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>HTTP, PHP, Sessions</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#prereq">Lab prerequisites</a></li>
+<li><a href="#history">HTTP history</a></li>
+<li><a href="#urlenc">URL encoding</a></li>
+<li><a href="#msg">HTTP messages</a></li>
+<li><a href="#cookies">Cookies, sessions, tokens</a></li>
+<li><a href="#devtools">Observing real auth</a></li>
+<li><a href="#php">PHP essentials</a></li>
+<li><a href="#requests">Python requests</a></li>
+<li><a href="#websec">Web security overview</a></li>
+<li><a href="#tools">Tools</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lab 00–01 · Web security in practice</div>
+<h1>HTTP, PHP, sessions &amp; HTTP requests in Python</h1>
+<div class="src">Sources: <code>00_Prerequisiti.pdf</code> (4), <code>01_HTTP_HTML_Web Security.pdf</code> (86 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+HTTP was designed to be <strong>stateless and simple</strong> for static documents, with security as an afterthought. Today's web is enormously complex, which means a <strong>huge attack surface</strong>. Know the message format (request line / status line, headers, empty line, body), <strong>URL encoding</strong>, and how <strong>cookies, sessions, tokens and the Authorization header</strong> differ. PHP's <strong>aggressive type juggling</strong> (<code>==</code> vs <code>===</code>) is a classic bug source. Web vulns split into <strong>server-side</strong> and <strong>client-side</strong>; rule of thumb: <em>if you have to send the victim a link, it's client-side</em>.
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="prereq">Lab prerequisites</h2>
+<p data-seg="3" data-seg-kind="prose">The practical exams and midterms run in the Campus lab on <strong>Debian 12</strong>, so practise on Linux (a VM is best; WSL2 works with terminal-only access; dual boot is discouraged). You should be fluent with:</p>
+<ul>
+<li data-seg="4" data-seg-kind="list">Shells (<code>sh, bash, zsh</code>) and the basic commands <code>ls cd echo mkdir cat nano ps pwd which rm mv cp sudo htop head tail less env chown chmod</code>, plus <code>man</code></li>
+<li data-seg="5" data-seg-kind="list">Variables and shortcuts: <code>$PATH</code>, <code>$IFS</code>, <code>~</code>, <code>!!</code></li>
+<li data-seg="6" data-seg-kind="list">Filesystem and permissions: <code>/etc /dev /proc /home /etc/passwd /etc/shadow</code></li>
+<li data-seg="7" data-seg-kind="list">Redirection and chaining: <code>&gt; &gt;&gt; | &amp;&amp; ; &amp;</code>. These matter a lot for <a href="04_command_injection.html">command injection</a>.</li>
+</ul>
+<h2 data-seg="8" data-seg-kind="heading" id="history">A brief history of HTTP</h2>
+<ul>
+<li data-seg="9" data-seg-kind="list"><strong>HTTP/0.9 (1991)</strong>, part of CERN's World Wide Web initiative, was extremely simple: just document sharing in <strong>HTML</strong> (formatting + hyperlinks). The first browser was called <em>WorldWideWeb</em>.</li>
+<li data-seg="10" data-seg-kind="list"><strong>Mosaic (1993)</strong> added embedded images. Then came the browser wars: vendors added HTML extensions, <strong>JavaScript</strong>, and plugins (Java, Flash) to beat the competition.</li>
+<li data-seg="11" data-seg-kind="list">The result was a vast diversity of standards. Each browser added <strong>compatibility heuristics, often ignoring security</strong>. This legacy of lenient parsing is why many web attacks work.</li>
+</ul>
+<h2 data-seg="12" data-seg-kind="heading" id="urlenc">URL encoding (percent-encoding)</h2>
+<p data-seg="13" data-seg-kind="prose">Some characters have special meaning in a URL: <code>#</code> starts the fragment (client-only, <strong>never sent to the server</strong>), <code>&amp;</code> separates parameters, <code>?</code> starts the query, <code>/</code> separates path segments…</p>
+<p data-seg="14" data-seg-kind="prose">Problem: sending <code>hello &amp;# world</code> as a parameter. In <code>http://foobar.com/?var=hello &amp;# world</code> the server would see <code>var=hello </code>, an empty parameter, and nothing after <code>#</code>.</p>
+<p data-seg="15" data-seg-kind="prose">Solution: encode each special byte as <code>%</code> + its two hex digits.</p>
+<pre data-seg="16" data-seg-kind="code"><code>#  → %23     &amp; → %26     space → %20 or +     / → %2F    ' → %27
+http://foobar.com/?var=hello+%26%23+world</code></pre>
+<p data-seg="17" data-seg-kind="prose">All <strong>reserved</strong> and <strong>non-printable</strong> characters must be encoded. In attacks, encoding (and sometimes <strong>double encoding</strong>, <code>%2523</code>) is used to slip payloads past filters that check the raw string.</p>
+<h2 data-seg="18" data-seg-kind="heading" id="msg">HTTP message structure</h2>
+<p data-seg="19" data-seg-kind="prose">Requests and responses have three parts: a <strong>request line / status line</strong>, <strong>header fields</strong>, and an optional <strong>body</strong>. Each line ends with <code>CRLF</code> (<code>\r\n</code>, 0x0d0a), and an <strong>empty line</strong> separates headers from body.</p>
+<pre data-seg="20" data-seg-kind="code"><code><span class="k">POST /login HTTP/1.1</span>                        <span class="c">← method · path · version</span>
+Host: example.com                           <span class="c">← mandatory in HTTP/1.1</span>
+User-Agent: python-requests/2.31
+Cookie: PHPSESSID=abc123
+Content-Type: application/x-www-form-urlencoded
+Content-Length: 29
+                                            <span class="c">← empty line (\r\n)</span>
+username=admin&amp;password=admin               <span class="c">← body</span></code></pre>
+<pre data-seg="21" data-seg-kind="code"><code><span class="k">HTTP/1.1 200 OK</span>                             <span class="c">← version · status code · reason</span>
+Content-Type: text/html; charset=UTF-8
+Set-Cookie: PHPSESSID=xyz789; HttpOnly; Path=/
+
+&lt;html&gt;…</code></pre>
+<h3 data-seg="22" data-seg-kind="heading">Methods</h3>
+<p data-seg="23" data-seg-kind="prose">Common: <code>GET POST OPTIONS HEAD PUT DELETE</code>. Less common: <code>CONNECT TRACE PATCH</code>…. The method tells the server <em>what you're doing</em> with the resource.</p>
+<h3 data-seg="24" data-seg-kind="heading">Headers</h3>
+<p data-seg="25" data-seg-kind="prose">Format <code>name: value</code>. <strong>Mandatory</strong>: <code>Host</code>, plus <code>Content-Length</code>/<code>Transfer-Encoding</code> when there's a body. <strong>Most used</strong>: <code>Cookie</code>, <code>Referer</code>, <code>User-Agent</code>. Every header is attacker-controlled input.</p>
+<h3 data-seg="26" data-seg-kind="heading">Body</h3>
+<p data-seg="27" data-seg-kind="prose">Its encoding is given by <code>Content-Type</code>: <code>application/x-www-form-urlencoded</code>, <code>text/plain</code>, <code>application/json</code>, <code>multipart/form-data</code>, or even custom ones (<code>foo/bar</code>).</p>
+<h3 data-seg="28" data-seg-kind="heading">Status codes</h3>
+<div class="tbl"><table>
+<thead><tr><th>Class</th><th>Meaning</th><th>Informal</th><th>Examples</th></tr></thead>
+<tbody>
+<tr data-seg="29" data-seg-kind="table"><td>1xx</td><td>Informational</td><td>hold on</td><td>101 Switching Protocols</td></tr>
+<tr data-seg="30" data-seg-kind="table"><td>2xx</td><td>Success</td><td>here you go</td><td>200 OK</td></tr>
+<tr data-seg="31" data-seg-kind="table"><td>3xx</td><td>Redirection</td><td>go away</td><td>301, 302 (with <code>Location:</code>)</td></tr>
+<tr data-seg="32" data-seg-kind="table"><td>4xx</td><td>Client error</td><td>you messed up</td><td>400 Bad Request, 403, 404 Not Found</td></tr>
+<tr data-seg="33" data-seg-kind="table"><td>5xx</td><td>Server error</td><td>I messed up</td><td>500 Internal Server Error</td></tr>
+</tbody></table></div>
+<h2 data-seg="34" data-seg-kind="heading" id="cookies">Cookies, sessions, tokens, Authorization</h2>
+<p data-seg="35" data-seg-kind="prose">HTTP is stateless; <strong>cookies</strong> were introduced to make it stateful. A cookie is text that the client receives from a server (<code>Set-Cookie</code> response header, or set by JavaScript), stores, and <strong>sends back with every request to that host</strong>. It has a name, a value, and metadata: origin/domain, path, expiry, security attributes (<code>HttpOnly</code>, <code>Secure</code>, <code>SameSite</code>). Cookies are used for <strong>session management, personalization, tracking</strong>.</p>
+<p data-seg="36" data-seg-kind="prose"><strong>Scope:</strong> a cookie set by <code>www.google.com</code> is sent only to <code>www.google.com</code>, never to <code>www.microsoft.com</code>.</p>
+<div class="box def" data-seg="37" data-seg-kind="box"><b>Four related but distinct concepts</b>
+<dl class="gloss">
+<dt>Cookie</dt><dd>Data stored by the browser and sent according to domain, path and policy.</dd>
+<dt>Session</dt><dd>The user's <em>logical state</em>, often kept on the server.</dd>
+<dt>Token</dt><dd>A credential held by the client.</dd>
+<dt>Authorization</dt><dd>An HTTP <em>header</em> used to send a credential/token, e.g. <code>Authorization: Bearer &lt;token&gt;</code>. It is the header's name, not the token's. Its presence doesn't imply the token is a JWT.</dd>
+</dl>
+</div>
+<h3 data-seg="38" data-seg-kind="heading">Traditional cookie session</h3>
+<ol>
+<li data-seg="39" data-seg-kind="list">The browser sends a cookie, say <code>ABC123</code>.</li>
+<li data-seg="40" data-seg-kind="list">The server maps <code>ABC123 → session state</code>.</li>
+<li data-seg="41" data-seg-kind="list">Before login, <code>ABC123 → anonymous</code>. After login, the <em>same</em> <code>ABC123 → user42</code>.</li>
+<li data-seg="42" data-seg-kind="list">The server can change the association <strong>without issuing a new cookie</strong>.</li>
+</ol>
+<div class="box warn" data-seg="43" data-seg-kind="box"><b>Security note</b>
+Keeping the same session ID across login enables <strong>session fixation</strong>: if an attacker planted <code>ABC123</code> in the victim's browser before login, after login the attacker's copy is authenticated too. Best practice is to <strong>regenerate the session ID on login</strong> (<code>session_regenerate_id()</code> in PHP).
+</div>
+<h3 data-seg="44" data-seg-kind="heading">Request types differ</h3>
+<p data-seg="45" data-seg-kind="prose"><code>document</code> (the HTML page), <code>fetch/XHR</code> (API data), <code>script</code>/<code>stylesheet</code>, images/fonts/video. One application may protect each type differently:</p>
+<ul>
+<li data-seg="46" data-seg-kind="list">Case 1: public HTML + APIs protected with <code>Authorization</code></li>
+<li data-seg="47" data-seg-kind="list">Case 2: HTML protected by cookie + APIs by cookie</li>
+<li data-seg="48" data-seg-kind="list">Case 3: HTML protected by cookie + APIs by <code>Authorization</code></li>
+</ul>
+<p data-seg="49" data-seg-kind="prose">Static resources may be public, cookie-protected, dynamically generated, or served via temporary (signed) URLs.</p>
+<h2 data-seg="50" data-seg-kind="heading" id="devtools">Observing real authentication (DevTools method)</h2>
+<p data-seg="51" data-seg-kind="prose">Open DevTools (<kbd>F12</kbd> / <kbd>Ctrl+Shift+I</kbd>):</p>
+<ul>
+<li data-seg="52" data-seg-kind="list"><strong>Network</strong>: separate document, fetch/XHR and other requests</li>
+<li data-seg="53" data-seg-kind="list"><strong>Request headers</strong>: look for <code>Cookie</code> and <code>Authorization</code></li>
+<li data-seg="54" data-seg-kind="list"><strong>Response headers</strong>: look for <code>Set-Cookie</code></li>
+<li data-seg="55" data-seg-kind="list"><strong>Application</strong>: Cookies, Local Storage, Session Storage</li>
+<li data-seg="56" data-seg-kind="list">Compare <strong>before vs after login</strong>. <code>document.cookie</code> won't show <code>HttpOnly</code> cookies.</li>
+</ul>
+<p data-seg="57" data-seg-kind="prose"><strong>Case study (training.olicyber.it, Sep 2026):</strong> before login there are two analytics-looking cookies (<code>_pk_id…</code>, <code>_pk_ses…</code>) and empty storage. After login, the <code>/challenges</code> document request sends the <em>same</em> two cookies and <em>no</em> Authorization header, but the API call <code>GET /api/challenges/248</code> sends <code>Authorization: Token …</code> and gets 200. So the API uses a token header, while the HTML page probably relies on server-side state tied to a cookie.</p>
+<div class="box tip" data-seg="58" data-seg-kind="box"><b>Key messages</b>
+<ul>
+<li>Cookies being present ≠ authentication uses cookies.</li>
+<li>No new cookie after login ≠ cookies are irrelevant to the session.</li>
+<li>Authorization on APIs ≠ Authorization is used to load the HTML.</li>
+<li><strong>Observe first. Separate the requests. Then draw conclusions.</strong></li>
+</ul>
+</div>
+<h2 data-seg="59" data-seg-kind="heading" id="php">PHP essentials (for reading vulnerable code)</h2>
+<p data-seg="60" data-seg-kind="prose">PHP has C-like syntax (braces, semicolons) and Perl-like features (<code>$var</code>, associative arrays). It's embedded in HTML via <code>&lt;?php … ?&gt;</code>. Its philosophy is "you're a responsible programmer, let's be convenient", so <strong>errors sometimes fail silently</strong>.</p>
+<ul>
+<li data-seg="61" data-seg-kind="list"><strong>Variables:</strong> <code>$</code> + letter/underscore, case-sensitive. <code>$2php</code> and <code>$bad-punc</code> are invalid.</li>
+<li data-seg="62" data-seg-kind="list"><strong>Bare-word weirdness:</strong> <code>$y = array("x"=&gt;"Hello"); print $y[x];</code> prints <code>Hello</code> (old PHP treated the undefined constant <code>x</code> as the string "x"; PHP 8 throws an Error).</li>
+<li data-seg="63" data-seg-kind="list"><strong>Strings:</strong> <code>"double"</code> expands variables and escapes (<code>"Variables do $expand\n"</code> → <code>Variables do 12</code>). <code>'single'</code> is literal: no <code>\n</code>, no <code>$var</code> expansion. Concatenation uses <code>.</code>, not <code>+</code>.</li>
+<li data-seg="64" data-seg-kind="list"><strong>Comments:</strong> <code>//</code>, <code>/* */</code>, <code>#</code>.</li>
+<li data-seg="65" data-seg-kind="list"><strong>Weak typing</strong> with aggressive implicit conversion; <code>var_dump()</code> shows type and value.</li>
+</ul>
+<pre data-seg="66" data-seg-kind="code"><code>$c = 56 / 12;                 <span class="c">// 4.6666666667   (division → float)</span>
+$d = "100" + 36.25 + TRUE;    <span class="c">// 137.25</span>
+$e = (int) 9.9 - 1;           <span class="c">// 8</span>
+$f = "sam" + 25;              <span class="c">// 25 (PHP 7 warning; PHP 8 TypeError)</span>
+$g = "sam" . 25;              <span class="c">// "sam25"</span>
+$x = "15" + 27;               <span class="c">// 42</span></code></pre>
+<h3 data-seg="67" data-seg-kind="heading">Equality <code>==</code> vs identity <code>===</code></h3>
+<pre data-seg="68" data-seg-kind="code"><code>123 == "123"            <span class="c">// true</span>
+123 == "100" + 23       <span class="c">// true</span>
+FALSE == "0"            <span class="c">// true</span>
+(5 &lt; 6) == "2" - "1"    <span class="c">// true  (TRUE == 1)</span>
+(5 &lt; 6) === TRUE        <span class="c">// true  (same type AND value)</span></code></pre>
+<p data-seg="69" data-seg-kind="prose">All five lines on the slide print. <code>==</code> converts types first, <code>===</code> also requires the same type.</p>
+<div class="box warn" data-seg="70" data-seg-kind="box"><b>Why this matters for security (type juggling)</b>
+Loose comparisons cause auth bypasses. Classic cases: <code>"0e1234" == "0e5678"</code> is <em>true</em> (both parse as 0 in scientific notation, the "magic hashes" trick against <code>md5($pw) == $stored</code>); <code>strcmp(array(), "pw") == 0</code> returns NULL → equals 0 in PHP &lt; 8; in PHP 7, <code>"abc" == 0</code> was true. <strong>Always use <code>===</code></strong> and <code>hash_equals()</code> for secrets.
+</div>
+<h2 data-seg="71" data-seg-kind="heading" id="requests">HTTP requests in Python (<code>requests</code>)</h2>
+<p data-seg="72" data-seg-kind="prose">The lab exercises (web-01…web-09 on olicyber) practise each request feature. Template code:</p>
+<pre data-seg="73" data-seg-kind="code"><code>import requests
+
+<span class="c"># 1. plain GET</span>
+r = requests.get("http://web-01.challs.olicyber.it/")
+print(r.status_code, r.text)
+
+<span class="c"># 2. GET with query parameters  → /server-records?id=flag</span>
+r = requests.get(URL, params={"id": "flag"})
+
+<span class="c"># 3. custom header</span>
+r = requests.get(URL, headers={"X-Password": "admin"})
+
+<span class="c"># 4. content negotiation: only accept XML</span>
+r = requests.get(URL, headers={"Accept": "application/xml"})
+
+<span class="c"># 5. POST form (application/x-www-form-urlencoded)</span>
+r = requests.post(URL, data={"username": "admin", "password": "admin"})
+
+<span class="c"># 6. POST JSON (sets Content-Type: application/json)</span>
+r = requests.post(URL, json={"username": "admin", "password": "admin"})
+
+<span class="c"># sessions keep cookies across requests</span>
+s = requests.Session()
+s.post(LOGIN, data=creds)
+s.get(PROFILE)            <span class="c"># sends the session cookie automatically</span>
+print(s.cookies, r.headers)</code></pre>
+<p data-seg="74" data-seg-kind="prose">Remember: <code>data=</code> gives a form-encoded body, <code>json=</code> a JSON body, <code>params=</code> the query string (auto URL-encoded). <code>allow_redirects=False</code> lets you see 3xx responses.</p>
+<h2 data-seg="75" data-seg-kind="heading" id="websec">Web security overview</h2>
+<p data-seg="76" data-seg-kind="prose">Web applications are typically an organization's <strong>most exposed assets</strong>, and HTTP is fragile. It was born <strong>stateless</strong>, for <strong>static</strong> documents, when there was little to protect. Now we have dynamically generated pages, extremely complex clients (HTML, CSS, JS, WebAssembly, plugins), and plenty of secrets. That adds up to a <strong>huge attack surface</strong>.</p>
+<div class="tbl"><table>
+<thead><tr><th>Server-side</th><th>Client-side</th></tr></thead>
+<tbody>
+<tr data-seg="77" data-seg-kind="table"><td>Impact on the <strong>remote server</strong></td><td>Impact on the <strong>client</strong>. This is <em>not</em> necessarily a browser bug: it's usually the web app's bug, exploited in the victim's browser.</td></tr>
+<tr data-seg="78" data-seg-kind="table"><td>Command/code injection, SQLi, file disclosure, SSRF</td><td>XSS, CSRF</td></tr>
+</tbody></table></div>
+<div class="box tip" data-seg="79" data-seg-kind="box"><b>Rule of thumb</b>If you need to <strong>send a link to the victim</strong>, it's probably a client-side vulnerability.</div>
+<h2 data-seg="80" data-seg-kind="heading" id="tools">Useful tools</h2>
+<ul>
+<li data-seg="81" data-seg-kind="list"><strong>Browser DevTools</strong></li>
+<li data-seg="82" data-seg-kind="list"><strong>curl / wget</strong>: command-line HTTP (<code>curl -v -X POST -d 'a=1' -H 'X: y' URL</code>)</li>
+<li data-seg="83" data-seg-kind="list"><strong>Python requests</strong></li>
+<li data-seg="84" data-seg-kind="list"><strong>Burp Suite / OWASP ZAP</strong>: intercepting proxies to live-edit raw requests and responses</li>
+<li data-seg="85" data-seg-kind="list"><strong>Test servers</strong>: <code>php -S 127.0.0.1:5000</code> serves the current directory and runs <code>.php</code> files. <em>Launch it from a test directory, or you might expose your <code>.ssh</code>!</em> Also <code>python3 -m http.server</code>.</li>
+<li data-seg="86" data-seg-kind="list"><strong>webhook.site</strong>: a public endpoint that logs everything it receives (useful for exfiltration in XSS/SSRF labs)</li>
+</ul>
+<h2 data-seg="87" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="88" data-seg-kind="quiz-q">Why is the text after <code>#</code> in a URL never seen by the server?</summary><div data-seg="89" data-seg-kind="quiz-a">The fragment is client-side only; browsers strip it before sending the request. To send a literal <code>#</code> you must encode it as <code>%23</code>.</div></details>
+<details><summary data-seg="90" data-seg-kind="quiz-q">What separates headers from the body in an HTTP message?</summary><div data-seg="91" data-seg-kind="quiz-a">An empty line, i.e. a bare CRLF (<code>\r\n\r\n</code> after the last header).</div></details>
+<details><summary data-seg="92" data-seg-kind="quiz-q">Which header is mandatory in HTTP/1.1 requests?</summary><div data-seg="93" data-seg-kind="quiz-a"><code>Host</code> (plus Content-Length/Transfer-Encoding if there's a body).</div></details>
+<details><summary data-seg="94" data-seg-kind="quiz-q">Is "Authorization" the name of a token type?</summary><div data-seg="95" data-seg-kind="quiz-a">No, it's an HTTP header that carries a credential (Bearer, Basic, Token…). Its presence doesn't tell you the token format.</div></details>
+<details><summary data-seg="96" data-seg-kind="quiz-q">What does <code>FALSE == "0"</code> evaluate to in PHP, and how do you avoid surprises?</summary><div data-seg="97" data-seg-kind="quiz-a">true. Use <code>===</code>, which compares type and value.</div></details>
+<details><summary data-seg="98" data-seg-kind="quiz-q">Server-side or client-side: XSS? SSRF?</summary><div data-seg="99" data-seg-kind="quiz-a">XSS is client-side (it executes in the victim's browser). SSRF is server-side (the server makes requests on the attacker's behalf).</div></details>
+<details><summary data-seg="100" data-seg-kind="quiz-q">In requests, what's the difference between <code>data=</code> and <code>json=</code>?</summary><div data-seg="101" data-seg-kind="quiz-a"><code>data=dict</code> sends <code>application/x-www-form-urlencoded</code>; <code>json=dict</code> serializes to JSON and sets <code>Content-Type: application/json</code>.</div></details>
+</div>
+<div class="pager"><a href="02_vuln_software_intro.html"><small>← Previous</small>Software vulnerabilities intro</a><a href="04_command_injection.html"><small>Next →</small>Command &amp; code injection</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/03_web_http.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

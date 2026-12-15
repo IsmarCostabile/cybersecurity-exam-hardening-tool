@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Security Models</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#why">Why models</a></li>
+<li><a href="#aaa">AAA</a></li>
+<li><a href="#authn">Authentication &amp; user IDs</a></li>
+<li><a href="#account">Accountability</a></li>
+<li><a href="#authz">Authorization</a></li>
+<li><a href="#audit">Auditing</a></li>
+<li><a href="#rm">Reference monitor</a></li>
+<li><a href="#deleg">Delegation</a></li>
+<li><a href="#dacmac">DAC vs MAC</a></li>
+<li><a href="#matrix">Access matrix</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 07 · Countermeasures: models</div>
+<h1>Models: AAA, reference monitor, delegation, DAC, MAC, access matrix</h1>
+<div class="src">Source: <code>060_models_AAA_DAC_MAC_AM.pdf</code> (42 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+To confine users you must: <strong>distinguish subjects, identify the operation and the object, decide allow/deny, and optionally log</strong>.
+<ul>
+<li>Three <strong>architectural models</strong>:
+  <ul>
+<li><strong>AAA</strong> (Authentication, Authorization, Accounting/Auditing)</li>
+<li><strong>Reference monitor</strong>: always invoked, tamper-proof, small enough to verify</li>
+<li><strong>Delegation</strong>: a privileged delegate performs an operation for a subject, e.g. <code>passwd</code>, <code>sudo</code></li>
+</ul></li>
+<li>Two <strong>policy models</strong>, classified by <em>meta-rights</em> (who may change the policy):
+  <ul>
+<li><strong>DAC</strong>: owners decide (flexible, common)</li>
+<li><strong>MAC</strong>: only the admin/developer decides (more secure, uncomfortable). They are often combined: MAC walls around DAC islands.</li>
+</ul></li>
+<li>The <strong>access matrix</strong> formalizes the protection state. It is stored as <strong>ACLs</strong> (per object) or <strong>capabilities</strong> (per subject). <strong>own</strong> and <strong>grant</strong> are meta-rights, and grant implies DAC.</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="why">Why models?</h2>
+<p data-seg="3" data-seg-kind="prose">A system has many users with <strong>different interests</strong>: some cooperate, others might benefit from non-cooperative behaviour. Some resources must be <strong>protected</strong>, others <strong>shared</strong>. Security policies impose <strong>confinement</strong>: subjects may operate only on certain resources.</p>
+<p data-seg="4" data-seg-kind="prose">Models have two goals: to <strong>express</strong> policies and to <strong>enforce</strong> them, for both practical and theoretical purposes.</p>
+<div class="box def" data-seg="5" data-seg-kind="box"><b>Requirements for confinement</b>
+<ol><li>Distinguish users (subjects)</li><li>Identify the requested operation</li><li>Identify the object it acts on</li><li>Take a decision: allow or deny</li><li>Optionally, log</li></ol>
+</div>
+<h2 data-seg="6" data-seg-kind="heading" id="aaa">AAA: Authentication, Authorization, Accounting</h2>
+<ul>
+<li data-seg="7" data-seg-kind="list">Defined in IETF <strong>RFC 2903 (2000)</strong>. It is network-oriented and focused on access to <strong>connectivity services</strong> (dial-up, ADSL, telephony), not on security. <strong>RADIUS</strong> is an "AAA protocol".</li>
+<li data-seg="8" data-seg-kind="list"><strong>Accounting</strong> = metering resource consumption (for billing). It is <strong>not</strong> account management.</li>
+<li data-seg="9" data-seg-kind="list">AAA is now associated mainly with <strong>security</strong>, applied also to software and operating systems. In security contexts, the third A becomes <strong>Auditing</strong> or <strong>Accountability</strong>, since accounting isn't very relevant.</li>
+</ul>
+<figure data-seg="10" data-seg-kind="figure">
+<svg aria-label="AAA operating cycle" role="img" viewbox="0 0 720 300">
+<defs><marker id="a12" markerheight="7" markerwidth="7" orient="auto" refx="9" refy="5" viewbox="0 0 10 10"><path class="acc" d="M0,0 L10,5 L0,10 z"></path></marker></defs>
+<rect class="box-d" height="40" rx="8" width="170" x="20" y="20"></rect><text font-weight="600" text-anchor="middle" x="105" y="45">Authentication (login)</text>
+<rect class="box-s" height="40" rx="8" width="160" x="270" y="20"></rect><text text-anchor="middle" x="350" y="45">access request</text>
+<rect class="box-a" height="40" rx="8" width="160" x="270" y="100"></rect><text font-weight="600" text-anchor="middle" x="350" y="125">access control</text>
+<rect class="box-s" height="40" rx="8" width="200" x="500" y="100"></rect><text font-size="13" text-anchor="middle" x="600" y="125">access control config (policy)</text>
+<rect class="box-t" height="40" rx="8" width="150" x="160" y="180"></rect><text text-anchor="middle" x="235" y="205">allowed → access</text>
+<rect class="box-w" height="40" rx="8" width="150" x="390" y="180"></rect><text text-anchor="middle" x="465" y="205">denied</text>
+<rect class="box-s" height="40" rx="8" width="170" x="20" y="250"></rect><text text-anchor="middle" x="105" y="275">exit (logout)</text>
+<rect class="box-d" height="40" rx="8" width="140" x="560" y="250"></rect><text text-anchor="middle" x="630" y="275">log → Auditing</text>
+<path class="line" d="M190 40 H268" marker-end="url(#a12)" stroke-width="2"></path>
+<path class="line" d="M350 60 V98" marker-end="url(#a12)" stroke-width="2"></path>
+<path class="line" d="M498 120 H432" marker-end="url(#a12)" stroke-dasharray="4 3" stroke-width="1.5"></path>
+<path class="line" d="M320 140 L250 178" marker-end="url(#a12)" stroke-width="2"></path>
+<path class="line" d="M380 140 L450 178" marker-end="url(#a12)" stroke-width="2"></path>
+<path class="line" d="M160 200 Q 90 200 100 248" marker-end="url(#a12)" stroke-width="1.5"></path>
+<path class="line" d="M540 200 Q 620 210 625 248" marker-end="url(#a12)" stroke-dasharray="4 3" stroke-width="1.5"></path>
+<path class="line" d="M430 40 Q 640 40 640 248" marker-end="url(#a12)" stroke-dasharray="4 3" stroke-width="1.5"></path>
+</svg>
+<figcaption>AAA operating cycle: after login, each access request goes through access control. Requests, decisions and results are logged for auditing.</figcaption>
+</figure>
+<h2 data-seg="11" data-seg-kind="heading" id="authn">Authentication and user IDs</h2>
+<p data-seg="12" data-seg-kind="prose"><strong>Authentication</strong> is the phase where the <strong>user's identity is verified</strong>: username + password, fingerprint, smartcard, cryptographic secret… Details are in <a href="13_system_security.html">system security</a>.</p>
+<ul>
+<li data-seg="13" data-seg-kind="list">Each user is represented by an <strong>identifier</strong> (in Unix, the UID and login name), which is passed to the access control (authorization) phase.</li>
+<li data-seg="14" data-seg-kind="list"><strong>Users without an account</strong>: e.g. web visitors. They can still be distinguished (session tracking with cookies), but they all have <strong>the same rights</strong> (in RBAC, the same "guest" role).</li>
+<li data-seg="15" data-seg-kind="list">Each <strong>human user should map to exactly one ID</strong> (a one-to-one correspondence). This needs a policy <em>external</em> to the system, because <strong>it can't be enforced technologically</strong>.</li>
+</ul>
+<h3 data-seg="16" data-seg-kind="heading">Anomaly 1: several IDs for one user</h3>
+<p data-seg="17" data-seg-kind="prose">This breaks policies:</p>
+<ul>
+<li data-seg="18" data-seg-kind="list"><em>Policy:</em> "a user who violates rule R loses access". <em>Mechanism:</em> close the offending account. If U has accounts U1 and U2 and violates R with U1, closing U1 doesn't revoke U's access.</li>
+<li data-seg="19" data-seg-kind="list"><em>Policy (separation of duties):</em> "a user may perform op1 or op2, never both". <em>Mechanism:</em> check each account. If U1 can do op1 and U2 can do op2, U effectively has both.</li>
+</ul>
+<h2 data-seg="20" data-seg-kind="heading" id="account">Accountability</h2>
+<p data-seg="21" data-seg-kind="prose"><strong>Accountability</strong> is the ability to <strong>associate an action or event with one or more responsible subjects</strong>, who must justify it. It is closely tied to logging and auditing and often required by law.</p>
+<p data-seg="22" data-seg-kind="prose"><strong>Strict accountability</strong>: every logged activity (log line) can be traced to a <strong>single real-world subject</strong> (a physical person). It's essential for assigning responsibility.</p>
+<h3 data-seg="23" data-seg-kind="heading">Anomaly 2: several users for one ID</h3>
+<p data-seg="24" data-seg-kind="prose">Strict accountability becomes <strong>impossible</strong>. Accounts get shared when systems lack sharing features (or users don't know them). The typical example is several people knowing the <strong>admin password</strong>. Modern systems allow multiple admin accounts, or <code>sudo</code>.</p>
+<h2 data-seg="25" data-seg-kind="heading" id="authz">Authorization</h2>
+<p data-seg="26" data-seg-kind="prose">Authorization <strong>denies</strong> requests that don't conform to the policy and <strong>allows</strong> those that do. It runs for <strong>every operation request (access)</strong>, in three phases:</p>
+<ol>
+<li data-seg="27" data-seg-kind="list"><strong>Access request</strong>, issued by the user or their representative in the system, with parameters <em>object</em> and <em>operation</em>;</li>
+<li data-seg="28" data-seg-kind="list"><strong>Access control</strong>, based on the policy;</li>
+<li data-seg="29" data-seg-kind="list"><strong>Authorization</strong>: allow (the operation runs) or deny (it doesn't).</li>
+</ol>
+<h2 data-seg="30" data-seg-kind="heading" id="audit">Auditing</h2>
+<p data-seg="31" data-seg-kind="prose">Auditing is a check of "adequacy", typically <strong>manual or semi-automated</strong>, because only humans have the flexibility to adapt to changing needs, tools and environments. It comes in many senses: access auditing, log auditing, system/network security auditing, procedure auditing (ISO 27001), competence auditing of people (CISSP, SSCP, CISA, CISM certifications).</p>
+<p data-seg="32" data-seg-kind="prose"><strong>Typical audited events in AAA</strong>: authentication (success or failure), access requests, access control results (allowed or denied), operation results.</p>
+<h2 data-seg="33" data-seg-kind="heading" id="rm">Reference monitor (security kernel)</h2>
+<p data-seg="34" data-seg-kind="prose">The part of the OS that performs <strong>access control</strong> (so it belongs to Authorization). It was introduced in 1972 (Anderson et al., <em>Computer Security Technology Planning Study</em>), born in the military context, and required by some old certifications (TCSEC ≥ B2).</p>
+<div class="box def" data-seg="35" data-seg-kind="box"><b>Three properties</b>
+<ol>
+<li><strong>Always invoked</strong> on every access request: <em>complete mediation</em></li>
+<li><strong>Tamper-proof</strong>: ideally without vulnerabilities</li>
+<li><strong>Small enough to be verified</strong>: <em>assurance</em></li>
+</ol>
+</div>
+<p data-seg="36" data-seg-kind="prose">It receives an access request &lt;resource, op&gt; plus the process credentials, consults the security DB, and returns allowed or denied.</p>
+<div class="tbl"><table>
+<thead><tr><th>Without a reference monitor</th><th>With a reference monitor</th></tr></thead>
+<tbody><tr data-seg="37" data-seg-kind="table">
+<td>Windows 3.x/95/98/Me (very limited access control); Linux &lt; 2.6 (effective access control, but not that architecture)</td>
+<td>Windows NT/2000/XP/…/10; Linux ≥ 2.6 via <strong>Linux Security Modules</strong>: SELinux (also in Android), AppArmor, Smack…</td>
+</tr></tbody></table></div>
+<h2 data-seg="38" data-seg-kind="heading" id="deleg">Delegation</h2>
+<p data-seg="39" data-seg-kind="prose"><strong>The "impossible access" problem</strong>: a subject sometimes needs access it <em>should</em> have under an ideal policy but <em>doesn't</em> have in practice. Typical reasons:</p>
+<ul>
+<li data-seg="40" data-seg-kind="list">The policy is too coarse because technology can't restrict at the right <strong>granularity</strong>. A user must change <em>their own</em> password, which means modifying the password database, but you can't give everyone write access to the whole DB!</li>
+<li data-seg="41" data-seg-kind="list">The resource is <strong>remote</strong>, e.g. web pages for a browser within a legal session.</li>
+</ul>
+<div class="box def" data-seg="42" data-seg-kind="box"><b>Delegation</b>
+A <strong>delegate D</strong> lets a subject S <strong>exceptionally perform an operation o beyond its rights</strong>. D performs access control before doing o on behalf of S, and can be programmed with any complex policy. D is <strong>critical for secure programming</strong> because it usually has very powerful rights, and S's input to D is <em>untrusted</em> (see <a href="02_vuln_software_intro.html#trusted">untrusted input</a>).
+</div>
+<p data-seg="43" data-seg-kind="prose"><strong>Examples:</strong> user → <code>passwd</code>; user → <code>sudo</code>; browser → web server; browser → web proxy; and locally via IPC: GUI app → X server, office app → print server.</p>
+<h2 data-seg="44" data-seg-kind="heading" id="dacmac">Policy models: DAC vs. MAC</h2>
+<p data-seg="45" data-seg-kind="prose">The classification is about <strong>meta-rights</strong>: the rights to <em>change the security policy</em>.</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Discretionary (DAC)</th><th>Mandatory (MAC)</th></tr></thead>
+<tbody>
+<tr data-seg="46" data-seg-kind="table"><td>Who changes rights?</td><td><strong>Users</strong> (typically the owner, at their discretion): U1 owns a file and grants U2 access</td><td><strong>Not users.</strong> Rights are set by the <strong>admin or developer</strong>. There may be no concept of owner: the de facto owner is the organization. An admin account may not even exist, and if it does it follows strict procedures.</td></tr>
+<tr data-seg="47" data-seg-kind="table"><td>Implementations</td><td>Linux, Windows NT…10: the typical model everywhere</td><td>Linux: <strong>SELinux, AppArmor</strong>; Windows: <strong>Mandatory Integrity Control (MIC)</strong></td></tr>
+<tr data-seg="48" data-seg-kind="table"><td>Pros</td><td>Flexible; security "delegated" to users, easy for the admin</td><td>Considered <strong>more secure</strong></td></tr>
+<tr data-seg="49" data-seg-kind="table"><td>Cons</td><td>Security depends on users' choices</td><td>Very uncomfortable: two users exchanging a file must call the admin; reconfiguration may be complex or impossible. Used in the military and on servers.</td></tr>
+</tbody></table></div>
+<h3 data-seg="50" data-seg-kind="heading">MAC + DAC</h3>
+<p data-seg="51" data-seg-kind="prose">MAC systems usually also support DAC. Access is allowed only if <strong>both</strong> the mandatory and the discretionary checks allow it (the order can be swapped). The result is <strong>islands of discretion enclosed by mandatory walls</strong>: e.g. the web server is separated from users by MAC, while users are isolated from each other only by DAC. This is the standard Fedora/Red Hat configuration (SELinux targeted policy).</p>
+<p data-seg="52" data-seg-kind="prose"><strong>MAC and reference monitor</strong> are independent concepts. Historically reference monitors implemented MAC policies, and both are often required for high security levels.</p>
+<h2 data-seg="53" data-seg-kind="heading" id="matrix">The access matrix</h2>
+<p data-seg="54" data-seg-kind="prose">This is a formal description of the policy: a matrix of the rights of each subject over objects (and over subjects).</p>
+<ul>
+<li data-seg="55" data-seg-kind="list">Subjects S = {s<sub>1</sub>,…,s<sub>n</sub>}, objects O = {o<sub>1</sub>,…,o<sub>m</sub>}, rights R = {r<sub>1</sub>,…,r<sub>k</sub>}</li>
+<li data-seg="56" data-seg-kind="list">Entry A[s<sub>i</sub>, o<sub>j</sub>] ⊆ R: the rights of s<sub>i</sub> over o<sub>j</sub></li>
+<li data-seg="57" data-seg-kind="list"><strong>Subjects are also objects</strong>: a process can be killed, debugged or stopped; an account can be created, locked or deleted. So columns include subjects too.</li>
+</ul>
+<p data-seg="58" data-seg-kind="prose">Uses: to express <strong>policies</strong> and to express the <strong>protection state</strong>.</p>
+<h3 data-seg="59" data-seg-kind="heading">Protection state</h3>
+<p data-seg="60" data-seg-kind="prose">The security-relevant part of the system state. A <strong>state transition</strong> is a change of the matrix: adding or removing a right in a cell, creating or destroying objects (columns), creating or destroying subjects (rows and columns). Transitions can be constrained by rights in the matrix itself, except the <em>create</em> right, which is associated with a subject rather than a cell.</p>
+<h3 data-seg="61" data-seg-kind="heading">Representation: ACLs vs. capabilities</h3>
+<p data-seg="62" data-seg-kind="prose">The full matrix is mostly theoretical (too space-inefficient). Real systems use sparse representations with <strong>default deny</strong>:</p>
+<div class="tbl"><table>
+<thead><tr><th>Access Control List (ACL)</th><th>Capabilities</th></tr></thead>
+<tbody><tr data-seg="63" data-seg-kind="table">
+<td>Stored <strong>per object</strong> (a <em>column</em>): which subjects can do what on this object. Used in <strong>filesystems</strong>.</td>
+<td>Stored <strong>per subject</strong> (a <em>row</em>): which objects this subject can act on, and how.</td>
+</tr></tbody></table></div>
+<h3 data-seg="64" data-seg-kind="heading">Meta-rights: own and grant</h3>
+<ul>
+<li data-seg="65" data-seg-kind="list"><strong>own</strong>: s<sub>i</sub> may modify A[s<sub>i</sub>, o<sub>j</sub>] at will, i.e. its <em>own</em> rights on o<sub>j</sub>. It's a right <em>on the cell</em>, a meta-right. Typical constraints: a single owner (Unix, Windows), transferable ownership (<code>chown</code>, Windows "take ownership"), or a non-modifiable owner. Ownership often implies grant.</li>
+<li data-seg="66" data-seg-kind="list"><strong>grant</strong>: s<sub>i</sub> may modify A[s, o<sub>j</sub>] for s ≠ s<sub>i</sub>, i.e. give <em>others</em> rights on o<sub>j</sub> (a right on the <em>column</em>).</li>
+<li data-seg="67" data-seg-kind="list"><strong>Attenuation of privilege</strong>: s<sub>i</sub> can't give others rights it doesn't itself have (typical in DBMSs: SQL <code>GRANT</code>).</li>
+</ul>
+<div class="box tip" data-seg="68" data-seg-kind="box"><b>Key point</b>An access matrix can represent DAC or MAC. <strong>The presence of grant rights makes the policy DAC.</strong></div>
+<h3 data-seg="69" data-seg-kind="heading">Examples (slides 41–42)</h3>
+<div class="tbl"><table>
+<thead><tr><th></th><th>f</th><th>g</th><th>p</th><th>q</th></tr></thead>
+<tbody>
+<tr data-seg="70" data-seg-kind="table"><th>p</th><td>rwo</td><td>r</td><td>rwxo</td><td>w</td></tr>
+<tr data-seg="71" data-seg-kind="table"><th>q</th><td>a</td><td>ro</td><td>r</td><td>rwxo</td></tr>
+</tbody></table></div>
+<p data-seg="72" data-seg-kind="prose">Processes p, q (subjects) and files f, g. Rights: r, w, x, a(ppend), o(wn+grant). Owners can change rights, so this is <strong>DAC</strong>.</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th>counter</th><th>inc_ctr</th><th>dec_ctr</th><th>manage</th></tr></thead>
+<tbody>
+<tr data-seg="73" data-seg-kind="table"><th>inc_ctr</th><td>+</td><td></td><td></td><td></td></tr>
+<tr data-seg="74" data-seg-kind="table"><th>dec_ctr</th><td>−</td><td></td><td></td><td></td></tr>
+<tr data-seg="75" data-seg-kind="table"><th>manage</th><td></td><td>call</td><td>call</td><td>call</td></tr>
+</tbody></table></div>
+<p data-seg="76" data-seg-kind="prose">Procedures as subjects and the variable <code>counter</code> as object. There's no own/grant, the rights are fixed by the developer, so this is <strong>MAC</strong>.</p>
+<h2 data-seg="77" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="78" data-seg-kind="quiz-q">What does the third A in AAA mean in the RFC vs. in security?</summary><div data-seg="79" data-seg-kind="quiz-a">RFC 2903: Accounting (metering resource usage for billing). In security: Auditing or Accountability.</div></details>
+<details><summary data-seg="80" data-seg-kind="quiz-q">Why should each human have exactly one user ID? Give a policy that breaks otherwise.</summary><div data-seg="81" data-seg-kind="quiz-a">Policies keyed on accounts break: revoking one account of a user with two doesn't revoke access; separation of duties (op1 xor op2) is bypassed by splitting the rights across two accounts.</div></details>
+<details><summary data-seg="82" data-seg-kind="quiz-q">What prevents strict accountability?</summary><div data-seg="83" data-seg-kind="quiz-a">Several people sharing one ID (e.g. a shared admin password): log lines can't be traced to a single person.</div></details>
+<details><summary data-seg="84" data-seg-kind="quiz-q">List the three properties of a reference monitor.</summary><div data-seg="85" data-seg-kind="quiz-a">Invoked on every access (complete mediation), tamper-proof, small enough to be verified.</div></details>
+<details><summary data-seg="86" data-seg-kind="quiz-q">What is delegation and why is the delegate security-critical?</summary><div data-seg="87" data-seg-kind="quiz-a">A privileged delegate performs an operation on behalf of a subject that lacks the right, after its own access control. It's critical because it's powerful and processes untrusted input from the less-privileged subject.</div></details>
+<details><summary data-seg="88" data-seg-kind="quiz-q">DAC vs. MAC: what is the classification based on?</summary><div data-seg="89" data-seg-kind="quiz-a">Meta-rights: whether users (owners) can change rights (DAC) or only the admin or developer can (MAC).</div></details>
+<details><summary data-seg="90" data-seg-kind="quiz-q">How do MAC and DAC combine?</summary><div data-seg="91" data-seg-kind="quiz-a">Access needs both to allow it. MAC builds walls (e.g. web server vs. users), and DAC governs within them (users among themselves).</div></details>
+<details><summary data-seg="92" data-seg-kind="quiz-q">ACL vs capability?</summary><div data-seg="93" data-seg-kind="quiz-a">ACL: per-object list (a matrix column), used in filesystems. Capability: per-subject list (a matrix row).</div></details>
+<details><summary data-seg="94" data-seg-kind="quiz-q">What is the principle of attenuation of privilege?</summary><div data-seg="95" data-seg-kind="quiz-a">A subject with grant can't give others rights it doesn't itself possess.</div></details>
+<details><summary data-seg="96" data-seg-kind="quiz-q">What makes an access-matrix policy DAC?</summary><div data-seg="97" data-seg-kind="quiz-a">The presence of grant (meta-)rights.</div></details>
+</div>
+<div class="pager"><a href="11_design_principles.html"><small>← Previous</small>Design principles</a><a href="13_system_security.html"><small>Next →</small>System security &amp; authentication</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/12_models.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

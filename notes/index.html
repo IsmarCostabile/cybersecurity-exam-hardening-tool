@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CySec P1 Notes</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  main { max-width: 980px; margin: 0 auto; padding: 24px 20px 80px; }
+  .section-label { margin: 36px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); font-weight: 650; }
+</style>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="../pdf/">PDF slides</a></div>
+<main>
+<header class="lecture-head">
+  <div class="kicker">Cybersecurity · a.a. 2026-2027 · Prof. M. Pizzonia · Roma Tre</div>
+  <h1>Part 1 (P1) study notes</h1>
+  <div class="src">Explanations, extended summaries and self-check questions for every Part 1 slide deck. The original PDFs are in <code>../pdf/</code>.</div>
+</header>
+
+<div class="tldr"><b>How to use these notes</b>
+Each page has a <strong>TL;DR</strong>, explanations of each slide topic, <span style="color:var(--def)">definition</span> / <span style="color:var(--tip)">exam tip</span> / <span style="color:var(--warn)">warning</span> boxes, and a <strong>self-check</strong> section with click-to-reveal answers. Italian terms from the slides appear in <em class="it">grey italics</em>.
+<br>Exam (6 cfu): <strong>written</strong> (4 cfu) + <strong>practical lab test</strong> (2 cfu, Debian 12, about 2 h, Internet allowed, no AI or communication). Homework on SecureFlag is a prerequisite. The practical part leans on the <em>Lab</em> pages.
+</div>
+
+<div class="section-label">Introduction</div>
+<div class="cards">
+  <a class="card" href="01_terminologia.html"><div class="n">01</div><h3>Terminology</h3><p>CIA+, vulnerability/threat/exploit/attack, policy vs mechanism, trust, Common Criteria, safety vs security</p></a>
+</div>
+
+<div class="section-label">Vulnerabilities &amp; threats: software</div>
+<div class="cards">
+  <a class="card" href="02_vuln_software_intro.html"><div class="n">02</div><h3>Software vulnerabilities intro</h3><p>Correctness, input validation, contract vs defensive, untrusted input, CVE/CERT, zero-day market</p></a>
+  <a class="card" href="03_web_http.html"><div class="n">03 · Lab</div><h3>HTTP, PHP, sessions</h3><p>Message format, URL encoding, cookies/tokens/Authorization, PHP type juggling, Python requests</p></a>
+  <a class="card" href="04_command_injection.html"><div class="n">04 · Lab</div><h3>Command &amp; code injection</h3><p>Shell metacharacters, sinks, eval, PHP include/LFI, fixes</p></a>
+  <a class="card" href="05_sql_injection.html"><div class="n">05 · Lab</div><h3>SQL injection</h3><p>Login bypass, UNION, ORDER BY, information_schema, blind &amp; time-based, prepared statements</p></a>
+  <a class="card" href="06_file_disclosure_ssrf.html"><div class="n">06 · Lab</div><h3>File disclosure &amp; SSRF</h3><p>Sensitive files, paths 101, path traversal, SSRF, cloud metadata, whitelists</p></a>
+  <a class="card" href="07_xss_csrf.html"><div class="n">07 · Lab</div><h3>XSS &amp; CSRF</h3><p>SOP, reflected/stored/DOM XSS, HTML encoding &amp; templates, CSRF tokens, SameSite</p></a>
+  <a class="card" href="08_buffer_overflow.html"><div class="n">08</div><h3>Buffer overflow</h3><p>Stack frames, stack smashing, NOP sled, canaries/NX/ASLR, signedness bugs, heap, ROP</p></a>
+</div>
+
+<div class="section-label">Vulnerabilities &amp; threats: networks</div>
+<div class="cards">
+  <a class="card" href="09_vuln_network.html"><div class="n">09</div><h3>Network vulnerabilities</h3><p>MAC flood, ARP poisoning, MitM, TCP reset/hijacking, DNS &amp; Kaminsky, DNSSEC, DDoS, BGP hijacking</p></a>
+</div>
+
+<div class="section-label">Management</div>
+<div class="cards">
+  <a class="card" href="10_pianificazione.html"><div class="n">10</div><h3>Security planning</h3><p>Security plan contents, PDCA, risk = f × I, treatment, car example, BCP/DR, conflicts of interest</p></a>
+</div>
+
+<div class="section-label">Countermeasures</div>
+<div class="cards">
+  <a class="card" href="11_design_principles.html"><div class="n">11</div><h3>Design principles</h3><p>Least privilege, complete mediation, secure defaults, isolation, defence in depth, open design…</p></a>
+  <a class="card" href="12_models.html"><div class="n">12</div><h3>AAA, DAC, MAC models</h3><p>AAA, accountability, reference monitor, delegation, DAC vs MAC, access matrix, ACL vs capabilities</p></a>
+  <a class="card" href="13_system_security.html"><div class="n">13</div><h3>System security</h3><p>Kernel access control, authentication factors, online vs offline attacks, salted hashes, password managers</p></a>
+  <a class="card" href="14_unix_security.html"><div class="n">14 · Lab</div><h3>Unix/Linux security</h3><p>UID/EUID, permissions algorithm, suid/sgid, systemd, passwd/shadow, PAM, sudo, logs, SSH, ports</p></a>
+  <a class="card" href="15_hardening.html"><div class="n">15 · Lab</div><h3>VA &amp; hardening</h3><p>Automatic/manual vulnerability assessment, hardening actions, wrapping, patching, logs, SIEM</p></a>
+  <a class="card" href="16_firewall.html"><div class="n">16 · Lab</div><h3>Firewalls &amp; netfilter</h3><p>Stateless/stateful, DMZ, matrix→rules, SYN cookies, LB clusters, HA, VRRP, iptables</p></a>
+  <a class="card" href="17_proxy_nids_l2.html"><div class="n">17</div><h3>Proxies, NIDS, L1/L2</h3><p>Application &amp; reverse proxies, TLS inspection, NIDS/IPS, ½ LAG, HIDS, medium &amp; switch security</p></a>
+</div>
+
+<div class="section-label">Cryptographic techniques</div>
+<div class="cards">
+  <a class="card" href="18_crypto.html"><div class="n">18</div><h3>Cryptographic methods</h3><p>Hashes, MAC/HMAC, symmetric &amp; modes, asymmetric &amp; signatures, birthday, rainbow, salt, PRNG</p></a>
+  <a class="card" href="19_crypto_protocols.html"><div class="n">19</div><h3>Crypto protocols</h3><p>Challenge-response, nonces, reflection, session keys, hijacking, key rollover, PFS, Diffie–Hellman</p></a>
+  <div class="card todo"><div class="n">—</div><h3>Certificates &amp; PKI</h3><p>095_1 isn't published on the course site yet</p></div>
+</div>
+
+<h2>Slide decks → notes</h2>
+<div class="tbl"><table>
+<thead><tr><th>PDF</th><th>Notes page</th></tr></thead>
+<tbody>
+<tr><td><code>010_intro.pdf</code></td><td>Course info, summarized in the box above</td></tr>
+<tr><td><code>020_introSicurezzaTerminologia.pdf</code></td><td><a href="01_terminologia.html">01</a></td></tr>
+<tr><td><code>031_vulnerabiliySoftware_intro.pdf</code></td><td><a href="02_vuln_software_intro.html">02</a></td></tr>
+<tr><td><code>00_Prerequisiti.pdf</code>, <code>01_HTTP_HTML_Web Security.pdf</code></td><td><a href="03_web_http.html">03</a></td></tr>
+<tr><td><code>02_Command_and_Code_Injections.pdf</code></td><td><a href="04_command_injection.html">04</a></td></tr>
+<tr><td><code>04_SQL_Injection.pdf</code></td><td><a href="05_sql_injection.html">05</a></td></tr>
+<tr><td><code>03_File_Disclosure_and_Server-Side_Request_Forgery.pdf</code></td><td><a href="06_file_disclosure_ssrf.html">06</a></td></tr>
+<tr><td><code>05_XSS_CSRF.pdf</code></td><td><a href="07_xss_csrf.html">07</a></td></tr>
+<tr><td><code>035_vulnerabiliySoftware_bufferOverflow.pdf</code></td><td><a href="08_buffer_overflow.html">08</a></td></tr>
+<tr><td><code>050_vulnerabiliyNetwork.pdf</code></td><td><a href="09_vuln_network.html">09</a></td></tr>
+<tr><td><code>057_pianificazione.pdf</code></td><td><a href="10_pianificazione.html">10</a></td></tr>
+<tr><td><code>059_designPrinciples.pdf</code></td><td><a href="11_design_principles.html">11</a></td></tr>
+<tr><td><code>060_models_AAA_DAC_MAC_AM.pdf</code></td><td><a href="12_models.html">12</a></td></tr>
+<tr><td><code>070_systemSecurity.pdf</code></td><td><a href="13_system_security.html">13</a></td></tr>
+<tr><td><code>072_systemSecurityUnix.pdf</code>, <code>06_Linux-Security-Base.pdf</code></td><td><a href="14_unix_security.html">14</a></td></tr>
+<tr><td><code>08_Hardening.pdf</code></td><td><a href="15_hardening.html">15</a></td></tr>
+<tr><td><code>080_networkSecurity_firewalls_antiDDoS_HA.pdf</code>, <code>071_Network-Firewalling-Netfilter.pdf</code></td><td><a href="16_firewall.html">16</a></td></tr>
+<tr><td><code>085_networkSecurity_proxy_nids_livelli_1e2.pdf</code></td><td><a href="17_proxy_nids_l2.html">17</a></td></tr>
+<tr><td><code>090_cryptographicMethods.pdf</code></td><td><a href="18_crypto.html">18</a></td></tr>
+<tr><td><code>092_cryptographicMethods_protocols.pdf</code></td><td><a href="19_crypto_protocols.html">19</a> (marked not yet active on the site)</td></tr>
+</tbody></table></div>
+</main>
+<script src="audio/playlist.js" data-cysec-audio="playlist"></script>
+<script src="reader.js" defer data-cysec-audio="reader"></script>
+</body>
+</html>

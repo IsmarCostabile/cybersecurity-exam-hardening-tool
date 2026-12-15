@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Crypto Protocols</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#goals">Goals</a></li>
+<li><a href="#oneway">One-way authentication</a></li>
+<li><a href="#replay">Replay &amp; nonces</a></li>
+<li><a href="#pk">Public-key variants</a></li>
+<li><a href="#promisc">Key reuse across protocols</a></li>
+<li><a href="#mutual">Mutual auth &amp; reflection</a></li>
+<li><a href="#session">Session keys &amp; hijacking</a></li>
+<li><a href="#rollover">Key rollover &amp; master secret</a></li>
+<li><a href="#pfs">Perfect forward secrecy</a></li>
+<li><a href="#dh">Diffie–Hellman</a></li>
+<li><a href="#escrow">Lawful interception</a></li>
+<li><a href="#summary">Protocol summary</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 13 · Cryptographic techniques</div>
+<h1>Authentication &amp; key-exchange protocols, PFS, Diffie–Hellman</h1>
+<div class="src">Source: <code>092_cryptographicMethods_protocols.pdf</code> (39 slides). The course site marks this lecture as not yet active, so the file may be last year's version.</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+<ul>
+<li><strong>Challenge–response</strong> authentication proves knowledge of a key without revealing it. Challenges must be <strong>nonces</strong>, otherwise <strong>replay attacks</strong> work.</li>
+<li>Don't use one key for several purposes: whoever impersonates the verifier gets an <strong>encryption/decryption oracle</strong>. Two one-way authentications ≠ mutual authentication: beware the <strong>reflection attack</strong>. Fix it with different keys or structurally different challenges per direction.</li>
+<li>The <strong>session key</strong> must be distinct from authentication keys and <strong>bound to the authenticated party</strong>, otherwise it can be <strong>hijacked</strong>: e.g. [{S}<sub>Bob</sub>]<sub>Alice</sub>. Roll session keys over, derived from a <strong>master secret</strong>.</li>
+<li><strong>PFS</strong>: recorded traffic stays secret even if the long-term keys later leak. It's achieved with <strong>ephemeral keys</strong>, in practice <strong>Diffie–Hellman</strong> (g<sup>RA·RB</sup> mod p, with the exponents forgotten). DH needs separate authentication (e.g. RSA signatures).</li>
+<li>With PFS, lawful interception requires an <strong>active MitM</strong> using escrowed keys.</li>
+</ul>
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="goals">Goals</h2>
+<ul>
+<li data-seg="3" data-seg-kind="list"><strong>Authentication</strong></li>
+<li data-seg="4" data-seg-kind="list"><strong>Session key exchange</strong>, and then data exchange with integrity and confidentiality</li>
+<li data-seg="5" data-seg-kind="list"><strong>Perfect forward secrecy</strong></li>
+</ul>
+<p data-seg="6" data-seg-kind="prose">Notation (from <a href="18_crypto.html#notation">cryptographic methods</a>): K{m} = symmetric encryption; {m}<sub>X</sub> = encrypted with X's public key; [m]<sub>X</sub> = signed with X's private key; f(K,R) = K{R} or h(R|K).</p>
+<h2 data-seg="7" data-seg-kind="heading" id="oneway">One-way authentication with a shared secret</h2>
+<p data-seg="8" data-seg-kind="prose">An authentication protocol is either <strong>one-way</strong> (only one party is authenticated) or <strong>two-way</strong> (both are). One-way comes in two kinds:</p>
+<ul>
+<li data-seg="9" data-seg-kind="list"><strong>Client authentication</strong>: the server doesn't trust the client (e.g. L2 network access).</li>
+<li data-seg="10" data-seg-kind="list"><strong>Server authentication</strong>: the client is anonymous and doesn't trust the server (e.g. HTTPS on the web).</li>
+</ul>
+<h3 data-seg="11" data-seg-kind="heading">Protocol s1</h3>
+<pre data-seg="12" data-seg-kind="code"><code>Alice (client)                         Bob (server)
+   ── "I'm Alice" ──────────────────────▶
+   ◀───────────────────── challenge R ──
+   ── f(K,R) ───────────────────────────▶   Bob computes f(K,R) and compares</code></pre>
+<p data-seg="13" data-seg-kind="prose">K is a shared secret; f(K,R) is K{R} or h(R|K).</p>
+<p data-seg="14" data-seg-kind="prose"><strong>Problems:</strong></p>
+<ul>
+<li data-seg="15" data-seg-kind="list">Eavesdropper Cindy sees ⟨R, f(K,R)⟩ pairs, enabling <strong>known-plaintext</strong> attacks. By impersonating Bob and choosing R, she gets <strong>chosen-plaintext</strong> attacks.</li>
+<li data-seg="16" data-seg-kind="list">If K is derived from a password: <strong>offline password guessing</strong>.</li>
+<li data-seg="17" data-seg-kind="list">Whoever reads A's or B's key DB can impersonate A (the secret is stored on both sides).</li>
+</ul>
+<h3 data-seg="18" data-seg-kind="heading">Exercise: one-way authentication of the server</h3>
+<pre data-seg="19" data-seg-kind="code"><code>Alice (client)                         Bob (server)
+   ── challenge R ──────────────────────▶
+   ◀───────────────────────── f(K,R) ──</code></pre>
+<p data-seg="20" data-seg-kind="prose">The <strong>problem with one-way authentication</strong>: Alice doesn't authenticate Bob (in s1), so Bob can easily be impersonated. Many contexts need <strong>mutual</strong> authentication.</p>
+<h2 data-seg="21" data-seg-kind="heading" id="replay">Replay attacks and nonces</h2>
+<p data-seg="22" data-seg-kind="prose">If a value of R is ever <strong>reused</strong>, s1 is vulnerable to a <strong>replay attack</strong>: Cindy records the messages and re-sends them in a later session. She doesn't need to know K.</p>
+<div class="box def" data-seg="23" data-seg-kind="box"><b>Nonce</b>
+A value used <strong>only once</strong>. <strong>All challenges must be nonces</strong>, otherwise protocols are vulnerable to replay. Sometimes it must also be <strong>unpredictable</strong>.
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Nonce type</th><th>Issues</th></tr></thead>
+<tbody>
+<tr data-seg="24" data-seg-kind="table"><td>Timestamp</td><td>Predictable; depends on the security of clock-setting mechanisms</td></tr>
+<tr data-seg="25" data-seg-kind="table"><td>Sequence number</td><td>Predictable; what happens after reboot? after overflow?</td></tr>
+<tr data-seg="26" data-seg-kind="table"><td>Random number</td><td>Needs a good seed and a good RNG (see <a href="18_crypto.html#prng">PRNGs</a>)</td></tr>
+</tbody></table></div>
+<h3 data-seg="27" data-seg-kind="heading">Protocol s2 (encrypted challenge)</h3>
+<pre data-seg="28" data-seg-kind="code"><code>Alice                                  Bob
+   ── "I'm Alice" ──────────────────────▶
+   ◀──────────────────────────── K{R} ──
+   ── R ────────────────────────────────▶</code></pre>
+<p data-seg="29" data-seg-kind="prose">R must be <strong>unpredictable by Alice</strong>, and the protocol needs <strong>reversible encryption</strong> (a hash won't do). Problems: known plaintext from sniffing; offline password guessing if K comes from a password; reading either key DB lets you impersonate A.</p>
+<h2 data-seg="30" data-seg-kind="heading" id="pk">Public-key variants</h2>
+<div class="tbl"><table>
+<thead><tr><th>Protocol p1 (sign the challenge)</th><th>Protocol p2 (decrypt the challenge)</th></tr></thead>
+<tbody><tr data-seg="31" data-seg-kind="table">
+<td><pre><code>A → B: I'm Alice
+B → A: R
+A → B: [R]Alice</code></pre></td>
+<td><pre><code>A → B: I'm Alice
+B → A: {R}Alice
+A → B: R</code></pre></td>
+</tr>
+<tr data-seg="32" data-seg-kind="table"><td>Vulnerabilities as s1, <strong>but reading B's key DB doesn't let you impersonate A</strong> (B stores only A's <em>public</em> key)</td><td>Vulnerabilities as s2, but reading B's DB doesn't let you impersonate A</td></tr>
+</tbody></table></div>
+<p data-seg="33" data-seg-kind="prose"><strong>Server authentication</strong> works the same way (conceptually what web servers do). The client already knows who the server should be, so the server doesn't declare its identity and just proves it:</p>
+<pre data-seg="34" data-seg-kind="code"><code>Alice → Bob: R             Bob → Alice: [R]Bob
+   or
+Alice → Bob: {R}Bob        Bob → Alice: R</code></pre>
+<h2 data-seg="35" data-seg-kind="heading" id="promisc">Composing protocols: avoid promiscuous key use</h2>
+<div class="box warn" data-seg="36" data-seg-kind="box"><b>Oracle problem</b>
+Anyone impersonating Bob can choose a message m and obtain its <strong>encryption/signature</strong> with Alice's key (protocols s1, p1) or its <strong>decryption</strong> (s2, p2). Alice acts as an <em>oracle</em>.
+</div>
+<p data-seg="37" data-seg-kind="prose"><strong>A key should be used for one purpose only, with one protocol.</strong> Otherwise:</p>
+<ul>
+<li data-seg="38" data-seg-kind="list">protocols that are secure on their own may be vulnerable when used together;</li>
+<li data-seg="39" data-seg-kind="list">introducing a new protocol with the same key can break the old ones.</li>
+</ul>
+<p data-seg="40" data-seg-kind="prose">Example: if Alice's key is used both in p2 (decrypt challenges) and for receiving confidential messages {m}<sub>Alice</sub>, an attacker can send a captured {m}<sub>Alice</sub> as a "challenge" and get m back.</p>
+<h2 data-seg="41" data-seg-kind="heading" id="mutual">Mutual authentication and the reflection attack</h2>
+<p data-seg="42" data-seg-kind="prose"><strong>Two one-way authentications in a row aren't enough.</strong></p>
+<h3 data-seg="43" data-seg-kind="heading">Protocol ms1 (vulnerable)</h3>
+<pre data-seg="44" data-seg-kind="code"><code>Alice                                  Bob
+   ── "I'm Alice" ──────────────────────▶
+   ── R2 ───────────────────────────────▶
+   ◀──────────────────────── f(K,R2) ──   Alice verifies Bob
+   ◀────────────────────────────── R1 ──
+   ── f(K,R1) ──────────────────────────▶   Bob verifies Alice</code></pre>
+<p data-seg="45" data-seg-kind="prose">(It could be compressed to three messages, which is just as vulnerable.)</p>
+<h3 data-seg="46" data-seg-kind="heading">Reflection attack on ms1</h3>
+<p data-seg="47" data-seg-kind="prose">Cindy uses <strong>the protocol itself, in a second session</strong>, to get what she needs to impersonate Alice:</p>
+<pre data-seg="48" data-seg-kind="code"><code>Session 1:  Cindy("I'm Alice") → Bob,   sends R2;   Bob → f(K,R2), R1
+            Cindy needs f(K,R1) … she doesn't have K
+Session 2:  Cindy("I'm Alice") → Bob,   sends <span class="r">R1</span> as her challenge
+            Bob → <span class="r">f(K,R1)</span>                 ← Bob computes it for her!
+Session 1:  Cindy → Bob: f(K,R1)        ✓ authenticated as Alice</code></pre>
+<p data-seg="49" data-seg-kind="prose">Bob answers challenges <em>before</em> the other side has proven anything, so he's an oracle for f(K,·).</p>
+<h3 data-seg="50" data-seg-kind="heading">Protocol ms2: the slides' question</h3>
+<pre data-seg="51" data-seg-kind="code"><code>Alice                                  Bob
+   ── "I'm Alice" ──────────────────────▶
+   ◀────────────────────────────── R1 ──
+   ── f(K,R1) ──────────────────────────▶   Bob verifies Alice
+   ── R2 ───────────────────────────────▶
+   ◀──────────────────────── f(K,R2) ──   Alice verifies Bob</code></pre>
+<div class="box note" data-seg="52" data-seg-kind="box"><b>Worked answer (my reasoning; check it with the professor if it matters)</b>
+<p><strong>Impersonate Alice to Bob?</strong> No, not by reflection: Bob computes f(K,·) only <em>after</em> the initiator has proven knowledge of K, so Cindy can't get Bob to compute f(K,R1).</p>
+<p><strong>Impersonate Bob to Alice?</strong> Yes, if Alice also <em>accepts</em> incoming sessions with the same K (symmetric roles). When Alice initiates session 1, Cindy (posing as Bob) opens a parallel session 2 to Alice claiming "I'm Bob". Alice, as responder, sends challenge Y. Cindy uses Y as R1 in session 1, Alice returns f(K,Y), and Cindy replays it in session 2, where she is now authenticated as Bob. The same symmetry problem again.</p>
+</div>
+<h3 data-seg="53" data-seg-kind="heading">Countermeasures to reflection</h3>
+<p data-seg="54" data-seg-kind="prose"><strong>A and B must not do the same thing</strong> (no promiscuous key use):</p>
+<ul>
+<li data-seg="55" data-seg-kind="list"><strong>Different keys per direction</strong>: totally different, or derived (K and K+1, K and h(K)).</li>
+<li data-seg="56" data-seg-kind="list"><strong>Structurally different challenges</strong>: R1 even and R2 odd; or concatenate name or role: <code>Alice|R1</code> vs <code>Bob|R2</code>, <code>server|R1</code> vs <code>client|R2</code>.</li>
+</ul>
+<h2 data-seg="57" data-seg-kind="heading" id="session">Session keys and hijacking</h2>
+<p data-seg="58" data-seg-kind="prose">The symmetric key used to encrypt data is the <strong>session key</strong>. It should be <strong>different from the authentication key(s)</strong>:</p>
+<ul>
+<li data-seg="59" data-seg-kind="list">authentication keys must last over time: <strong>long-term secrets</strong>;</li>
+<li data-seg="60" data-seg-kind="list">the session key is used a lot and "wears out": a <strong>short-term secret</strong>.</li>
+</ul>
+<p data-seg="61" data-seg-kind="prose">A good session key is <strong>different for every session</strong> and <strong>unpredictable</strong> by an eavesdropper, so it should be derived (at least partly) from a random number.</p>
+<h3 data-seg="62" data-seg-kind="heading">Protocol k1: find the vulnerability</h3>
+<pre data-seg="63" data-seg-kind="code"><code>Alice                                  Bob
+   ═══════════ authentication ═══════════
+   picks random S
+   ── {S}Bob ───────────────────────────▶
+   S used as session key</code></pre>
+<p data-seg="64" data-seg-kind="prose"><strong>Hijacking</strong>: nothing guarantees that S was generated by Alice. After a legitimate authentication, a hijacker sends their own {S′}<sub>Bob</sub> (Bob's public key is public!) and takes over the session.</p>
+<div class="box def" data-seg="65" data-seg-kind="box"><b>Rule</b>There must be <strong>proof that the session key comes from the same subject that was authenticated</strong>.</div>
+<h3 data-seg="66" data-seg-kind="heading">Protocol k2</h3>
+<p data-seg="67" data-seg-kind="prose">Like k1, but the key is <strong>authenticated</strong>: <strong>[{S}<sub>Bob</sub>]<sub>Alice</sub></strong> or K{S}. It isn't vulnerable to hijacking. In fact k2 is redundant: exchanging [{S}<sub>Bob</sub>]<sub>Alice</sub> already gives mutual authentication.</p>
+<h3 data-seg="68" data-seg-kind="heading">Protocol k3: mutual authentication + key exchange in one message</h3>
+<pre data-seg="69" data-seg-kind="code"><code>Alice picks random S
+Alice → Bob:  "I'm Alice", [ {S}Bob ]Alice
+S used by both as session key</code></pre>
+<ul>
+<li data-seg="70" data-seg-kind="list">Alice knows <strong>only Bob</strong> can be the counterpart: only he can decrypt {S}<sub>Bob</sub>.</li>
+<li data-seg="71" data-seg-kind="list">Bob knows <strong>only Alice</strong> can be the counterpart: S is signed by Alice.</li>
+<li data-seg="72" data-seg-kind="list">An attacker can <strong>replay</strong> the message but can't decrypt the following session. So Bob must <strong>not</strong> treat the mere opening of a session as necessarily coming from Alice.</li>
+</ul>
+<h2 data-seg="73" data-seg-kind="heading" id="rollover">Session keys must be used "little": key rollover and the master secret</h2>
+<ul>
+<li data-seg="74" data-seg-kind="list">Sessions with lots of data are a problem: cryptanalysis needs a certain amount of ciphertext, and more data makes it easier.</li>
+<li data-seg="75" data-seg-kind="list"><strong>Key rollover</strong>: change the session key periodically, <strong>before</strong> enough ciphertext accumulates to make an attack feasible.</li>
+<li data-seg="76" data-seg-kind="list">Renegotiating each new key is inefficient. It's better to <strong>compute</strong> new keys, updated synchronously by both sides.</li>
+<li data-seg="77" data-seg-kind="list">The typical approach: session keys derived from a <strong>master secret</strong> using counters, shuffling, hashing, encryption…, e.g. <strong>K<sub>i</sub> = h(i | M)</strong>.</li>
+<li data-seg="78" data-seg-kind="list">The master secret is generated from a high-quality (so slow) random number and other long-term secrets, preferably with <strong>both parties contributing</strong>.</li>
+<li data-seg="79" data-seg-kind="list">The master secret is used <strong>only to generate keys</strong>: the public ciphertext produced with it should be minimal, ideally none.</li>
+</ul>
+<h2 data-seg="80" data-seg-kind="heading" id="pfs">Perfect forward secrecy and ephemeral keys</h2>
+<h3 data-seg="81" data-seg-kind="heading">Motivating problems</h3>
+<ol>
+<li data-seg="82" data-seg-kind="list"><strong>Lawful interception</strong>: suppose the law requires a trusted repository of all private keys (<strong>key escrow</strong>). A court authorizes an interception and obtains the keys. Technology should let the court decrypt traffic <strong>from the authorization date onward</strong>, but <strong>not before</strong>, since authorizations aren't retroactive.</li>
+<li data-seg="83" data-seg-kind="list"><strong>Publishing private keys</strong>: after use, can keys be published without compromising past traffic? If an eavesdropper records a session and later gets A's or B's keys, can they decrypt it? Keys expire: can expired private keys be published? Can a court read recordings made before the authorization?</li>
+</ol>
+<div class="box def" data-seg="84" data-seg-kind="box"><b>Perfect Forward Secrecy (PFS)</b>
+A protocol has PFS if it <strong>doesn't allow decrypting a recorded transmission even when the long-term secrets (authentication keys) are available</strong>.
+</div>
+<p data-seg="85" data-seg-kind="prose"><strong>Exercise: analyse the previous protocols.</strong> k1, k2 and k3 have <strong>no PFS</strong>: S travels as {S}<sub>Bob</sub>, so whoever later obtains Bob's long-term private key decrypts recorded {S}<sub>Bob</sub>, and with it the whole session. (s1–p2 are authentication-only.)</p>
+<h3 data-seg="86" data-seg-kind="heading">Ephemeral keys</h3>
+<p data-seg="87" data-seg-kind="prose">Ephemeral (asymmetric RSA) keys are:</p>
+<ol>
+<li data-seg="88" data-seg-kind="list">generated before each session key exchange,</li>
+<li data-seg="89" data-seg-kind="list">exchanged in public,</li>
+<li data-seg="90" data-seg-kind="list">used for the session key exchange,</li>
+<li data-seg="91" data-seg-kind="list"><strong>forgotten</strong>.</li>
+</ol>
+<pre data-seg="92" data-seg-kind="code"><code>Alice: generate EA_pub, EA_priv              Bob: generate EB_pub, EB_priv
+Alice → Bob:  "I'm Alice", [EA_pub]A
+Bob → Alice:  "I'm Bob", [EB_pub]B, {SB}EA
+Alice → Bob:  {SA}EB
+Both:  S = SA | SB
+Alice forgets EA_priv                         Bob forgets EB_priv</code></pre>
+<p data-seg="93" data-seg-kind="prose">Long-term keys only <strong>sign</strong> the ephemeral public keys. The session key travels encrypted under ephemeral keys that no longer exist, so leaking the long-term keys reveals nothing about past sessions.</p>
+<div class="tbl"><table>
+<thead><tr><th>Key</th><th>Type</th><th>Lifetime and use</th></tr></thead>
+<tbody>
+<tr data-seg="94" data-seg-kind="table"><td><strong>Authentication keys</strong> (long-term secrets)</td><td>Asymmetric</td><td>Stored. With PFS they're used to authenticate the ephemeral keys, not to exchange the session key.</td></tr>
+<tr data-seg="95" data-seg-kind="table"><td><strong>Ephemeral keys</strong></td><td>Asymmetric</td><td>Only in PFS protocols; used to exchange the session key and forgotten right after</td></tr>
+<tr data-seg="96" data-seg-kind="table"><td><strong>Session keys</strong> (short-term secrets)</td><td>Symmetric</td><td>Encrypt data within one session</td></tr>
+</tbody></table></div>
+<p data-seg="97" data-seg-kind="prose"><strong>Ephemeral RSA</strong>: the key exists in memory only for a fraction of a second (good!), but <strong>RSA key generation is inefficient</strong> (bad!), so it's unusable at high connection rates (e.g. a busy web server). In practice <strong>Diffie–Hellman</strong> is used.</p>
+<h2 data-seg="98" data-seg-kind="heading" id="dh">Diffie–Hellman</h2>
+<p data-seg="99" data-seg-kind="prose">A session key exchange protocol <strong>with PFS</strong>, based on the <strong>discrete logarithm problem</strong> ("log mod p in base g is hard to compute"; the slides note it's equivalent in difficulty to factoring, on which RSA relies). p and g are public and must have special properties.</p>
+<pre data-seg="100" data-seg-kind="code"><code>Alice                                         Bob
+random R_A                                    random R_B
+   ── g^R_A mod p ─────────────────────────────▶
+   ◀───────────────────────────── g^R_B mod p ──
+(g^R_B)^R_A = g^(R_A·R_B) mod p        (g^R_A)^R_B = g^(R_A·R_B) mod p
+
+session key = g^(R_A·R_B) mod p</code></pre>
+<ul>
+<li data-seg="101" data-seg-kind="list">If R<sub>A</sub> and R<sub>B</sub> are <strong>forgotten</strong>, the protocol has <strong>PFS</strong>.</li>
+<li data-seg="102" data-seg-kind="list">An eavesdropper sees g<sup>R_A</sup> and g<sup>R_B</sup> but can't compute g<sup>R_A·R_B</sup> without a discrete log.</li>
+<li data-seg="103" data-seg-kind="list"><strong>DH is only key exchange.</strong> Authentication needs something else, e.g. RSA long-term secrets. Unauthenticated DH is trivially MitM-able: Cindy runs one DH with Alice and another with Bob.</li>
+</ul>
+<h3 data-seg="104" data-seg-kind="heading">Exercise: DH with RSA authentication</h3>
+<pre data-seg="105" data-seg-kind="code"><code>Alice → Bob:  "I'm Alice", [ g^R_A mod p ]Alice
+Bob → Alice:  "I'm Bob",   [ g^R_B mod p ]Bob
+Each verifies the other's signature with the long-term public key,
+computes g^(R_A·R_B) mod p, then forgets R_A / R_B.</code></pre>
+<p data-seg="106" data-seg-kind="prose">The signatures bind each DH share to its owner, which defeats the MitM. The exponents are forgotten, which gives PFS. This is essentially what TLS (ECDHE) does.</p>
+<h2 data-seg="107" data-seg-kind="heading" id="escrow">PFS and lawful interception</h2>
+<p data-seg="108" data-seg-kind="prose">A and B have their private keys deposited with an escrow E (a notary). C is the intercepting authority, and the court orders E to give C the private keys of A and B.</p>
+<ul>
+<li data-seg="109" data-seg-kind="list"><strong>Authentication</strong>: C performs a <strong>MitM</strong>, impersonating A to B and B to A with the keys obtained from E. Sessions A–C and C–B are completely normal; there's no "attack" beyond using the private keys.</li>
+<li data-seg="110" data-seg-kind="list"><strong>During the session</strong>: C relays data between the two sessions. A and B notice nothing, and C sees all traffic. This MitM is passive at the application level and active from the TLS layer down.</li>
+</ul>
+<h3 data-seg="111" data-seg-kind="heading">PFS makes sniffing impossible</h3>
+<p data-seg="112" data-seg-kind="prose">To decrypt a session you must decrypt the session key S. S was encrypted with ephemeral keys that were <strong>never published</strong>. So there's <strong>no way to sniff a PFS session without a cryptanalytic attack, not even knowing the long-term secrets</strong>. This holds for recorded sessions too, even if long-term secrets are revealed later. Interception after authorization is possible only by actively MitM-ing <em>new</em> sessions, which is exactly the non-retroactivity requirement.</p>
+<h2 data-seg="113" data-seg-kind="heading" id="summary">Protocol summary</h2>
+<div class="tbl"><table>
+<thead><tr><th>Protocol</th><th>Messages</th><th>Key</th><th>Weaknesses</th></tr></thead>
+<tbody>
+<tr data-seg="114" data-seg-kind="table"><td>s1</td><td>I'm A; R; f(K,R)</td><td>shared</td><td>Known/chosen plaintext, offline guessing, either DB leak → impersonation; replay if R isn't a nonce</td></tr>
+<tr data-seg="115" data-seg-kind="table"><td>s2</td><td>I'm A; K{R}; R</td><td>shared</td><td>Known plaintext, offline guessing, DB leak; needs reversible crypto</td></tr>
+<tr data-seg="116" data-seg-kind="table"><td>p1</td><td>I'm A; R; [R]<sub>A</sub></td><td>public</td><td>As s1, but B's DB leak doesn't let you impersonate A</td></tr>
+<tr data-seg="117" data-seg-kind="table"><td>p2</td><td>I'm A; {R}<sub>A</sub>; R</td><td>public</td><td>As s2, but B's DB leak doesn't let you impersonate A</td></tr>
+<tr data-seg="118" data-seg-kind="table"><td>ms1</td><td>two one-way auths, responder answers first</td><td>shared</td><td><strong>Reflection</strong></td></tr>
+<tr data-seg="119" data-seg-kind="table"><td>k1</td><td>auth; {S}<sub>B</sub></td><td>public</td><td><strong>Hijacking</strong> (S not bound to A); no PFS</td></tr>
+<tr data-seg="120" data-seg-kind="table"><td>k2 / k3</td><td>[{S}<sub>B</sub>]<sub>A</sub></td><td>public</td><td>Replay of the opening (harmless if Bob is careful); <strong>no PFS</strong></td></tr>
+<tr data-seg="121" data-seg-kind="table"><td>Ephemeral RSA</td><td>signed ephemeral keys, SA|SB</td><td>public + ephemeral</td><td><strong>PFS</strong>; slow key generation</td></tr>
+<tr data-seg="122" data-seg-kind="table"><td>Authenticated DH</td><td>[g<sup>RA</sup>]<sub>A</sub>, [g<sup>RB</sup>]<sub>B</sub></td><td>public + DH</td><td><strong>PFS</strong>, efficient</td></tr>
+</tbody></table></div>
+<h2 data-seg="123" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="124" data-seg-kind="quiz-q">What's a replay attack and how do nonces prevent it?</summary><div data-seg="125" data-seg-kind="quiz-a">Re-sending recorded protocol messages in a new session. If every challenge is a nonce (never reused), old responses are worthless.</div></details>
+<details><summary data-seg="126" data-seg-kind="quiz-q">Pros and cons of timestamps, sequence numbers and random numbers as nonces?</summary><div data-seg="127" data-seg-kind="quiz-a">Timestamps: predictable, depend on clock security. Sequence numbers: predictable, issues at reboot and overflow. Random: unpredictable, but need a good seed and RNG.</div></details>
+<details><summary data-seg="128" data-seg-kind="quiz-q">Why is p1 better than s1 regarding key DB theft?</summary><div data-seg="129" data-seg-kind="quiz-a">In p1 Bob stores only Alice's public key; stealing it doesn't allow signing as Alice. In s1 the shared secret is on both sides.</div></details>
+<details><summary data-seg="130" data-seg-kind="quiz-q">Why shouldn't one key be used in several protocols?</summary><div data-seg="131" data-seg-kind="quiz-a">A party acting as an oracle in one protocol (encrypting or decrypting attacker-chosen data) can break another protocol that uses the same key.</div></details>
+<details><summary data-seg="132" data-seg-kind="quiz-q">Describe the reflection attack on ms1.</summary><div data-seg="133" data-seg-kind="quiz-a">Cindy opens session 1 as Alice and receives Bob's challenge R1; she opens session 2 sending R1 as her own challenge; Bob answers f(K,R1); she uses it in session 1.</div></details>
+<details><summary data-seg="134" data-seg-kind="quiz-q">Two countermeasures to reflection?</summary><div data-seg="135" data-seg-kind="quiz-a">Different (or derived) keys per direction; structurally different challenges (odd/even, or prefixed with role or name).</div></details>
+<details><summary data-seg="136" data-seg-kind="quiz-q">Why is k1 vulnerable to hijacking and how does k2 fix it?</summary><div data-seg="137" data-seg-kind="quiz-a">Anyone can send {S}<sub>Bob</sub> since Bob's public key is public, so S isn't bound to Alice. k2 signs it: [{S}<sub>Bob</sub>]<sub>Alice</sub>.</div></details>
+<details><summary data-seg="138" data-seg-kind="quiz-q">Why derive session keys from a master secret?</summary><div data-seg="139" data-seg-kind="quiz-a">It's efficient rollover without renegotiation: both sides compute K<sub>i</sub> = h(i|M) synchronously. M is never used to encrypt data, so it produces no ciphertext.</div></details>
+<details><summary data-seg="140" data-seg-kind="quiz-q">Define PFS. Do k3 or authenticated DH have it?</summary><div data-seg="141" data-seg-kind="quiz-a">Recorded traffic stays confidential even if long-term keys leak later. k3: no (S is encrypted with Bob's long-term key). Authenticated DH: yes, if the exponents are forgotten.</div></details>
+<details><summary data-seg="142" data-seg-kind="quiz-q">Why is DH preferred over ephemeral RSA?</summary><div data-seg="143" data-seg-kind="quiz-a">Generating RSA key pairs per session is too slow; DH exponentiation with random exponents is cheap.</div></details>
+<details><summary data-seg="144" data-seg-kind="quiz-q">Why must DH be authenticated?</summary><div data-seg="145" data-seg-kind="quiz-a">Otherwise a MitM can run separate DH exchanges with each party and relay traffic.</div></details>
+<details><summary data-seg="146" data-seg-kind="quiz-q">How can authorities intercept PFS traffic with escrowed keys?</summary><div data-seg="147" data-seg-kind="quiz-a">Only by actively MitM-ing new sessions, impersonating each party with their private keys. Past recorded sessions remain undecryptable.</div></details>
+</div>
+<div class="pager"><a href="18_crypto.html"><small>← Previous</small>Cryptographic methods</a><a href="index.html"><small>Back →</small>Index</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/19_crypto_protocols.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

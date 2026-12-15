@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Security Design Principles</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#least">Least privilege</a></li>
+<li><a href="#mediation">Complete mediation</a></li>
+<li><a href="#defaults">Secure defaults</a></li>
+<li><a href="#isolation">Isolation</a></li>
+<li><a href="#depth">Defence in depth</a></li>
+<li><a href="#simple">Simplicity</a></li>
+<li><a href="#open">Open design</a></li>
+<li><a href="#usability">Usability</a></li>
+<li><a href="#hetero">Vendor heterogeneity</a></li>
+<li><a href="#tradeoff">Synergy &amp; conflict</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 06 · Countermeasures</div>
+<h1>Design principles for security policies &amp; mechanisms</h1>
+<div class="src">Source: <code>059_designPrinciples.pdf</code> (17 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+The course covers nine principles: <strong>least privilege</strong>, <strong>complete mediation</strong>, <strong>secure defaults</strong>, <strong>isolation</strong>, <strong>defence in depth</strong>, <strong>simplicity</strong>, <strong>open design</strong> (no security through obscurity), <strong>usability</strong> (psychological acceptability), and <strong>vendor heterogeneity</strong>. They often <strong>conflict</strong>: usability and simplicity tend to clash with all the others. Good design is the right <strong>compromise</strong> among the principles, the budget and other constraints.
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Principle <em class="it">(Italian)</em></th><th>One-liner</th></tr></thead>
+<tbody>
+<tr data-seg="2" data-seg-kind="table"><td>Least privilege <em class="it">(minimalità dei diritti)</em></td><td>Only the rights needed, only for as long as needed</td></tr>
+<tr data-seg="3" data-seg-kind="table"><td>Complete mediation <em class="it">(mediazione completa)</em></td><td>Check on every access</td></tr>
+<tr data-seg="4" data-seg-kind="table"><td>Secure defaults <em class="it">(default sicuri)</em></td><td>Deny by default</td></tr>
+<tr data-seg="5" data-seg-kind="table"><td>Isolation <em class="it">(isolamento / confinamento)</em></td><td>Separate into zones</td></tr>
+<tr data-seg="6" data-seg-kind="table"><td>Defence in depth</td><td>Several different, simultaneous countermeasures</td></tr>
+<tr data-seg="7" data-seg-kind="table"><td>Simplicity <em class="it">(semplicità di progetto)</em></td><td>"What isn't there can't break"</td></tr>
+<tr data-seg="8" data-seg-kind="table"><td>Open design <em class="it">(progetto aperto)</em></td><td>Secrecy belongs in keys, not in the design</td></tr>
+<tr data-seg="9" data-seg-kind="table"><td>Usability <em class="it">(accettabilità psicologica)</em></td><td>Security mustn't get in users' way</td></tr>
+<tr data-seg="10" data-seg-kind="table"><td>Vendor heterogeneity</td><td>Different systems need different exploits</td></tr>
+</tbody></table></div>
+<h2 data-seg="11" data-seg-kind="heading" id="least">Least privilege</h2>
+<p data-seg="12" data-seg-kind="prose">A subject gets <strong>only the rights necessary for its tasks</strong>:</p>
+<ul>
+<li data-seg="13" data-seg-kind="list">Don't grant unnecessary rights. <strong>Whitelists beat blacklists</strong>: fewer errors and omissions.</li>
+<li data-seg="14" data-seg-kind="list">Grant rights <strong>only for the time needed</strong>.</li>
+<li data-seg="15" data-seg-kind="list">Working out the minimal rights for each subject can be hard or expensive. Best practice is to assign rights by <strong>role</strong> rather than per subject: <strong>RBAC</strong> (Role-Based Access Control).</li>
+<li data-seg="16" data-seg-kind="list">Even when the ideal minimal rights are known, the <strong>technology may not allow</strong> configuring them exactly.</li>
+</ul>
+<p data-seg="17" data-seg-kind="prose">Examples: web servers run as <code>www-data</code>, not root; <code>sudo</code> for single commands instead of root sessions.</p>
+<h2 data-seg="18" data-seg-kind="heading" id="mediation">Complete mediation</h2>
+<p data-seg="19" data-seg-kind="prose"><strong>Check on every access.</strong> Systems often check only once, at the start of a "transaction", so permission changes don't affect transactions already started.</p>
+<p data-seg="20" data-seg-kind="prose"><strong>Example:</strong> in UNIX, file access control is done <strong>only by the <code>open()</code> system call</strong>, not by later <code>read()</code>/<code>write()</code>. If you revoke a permission, a process that already has the file open keeps accessing it.</p>
+<h2 data-seg="21" data-seg-kind="heading" id="defaults">Secure defaults (fail-safe defaults)</h2>
+<ul>
+<li data-seg="22" data-seg-kind="list">Default configurations must be secure: <strong>deny by default</strong>, i.e. a maximally restrictive policy that forces reconfiguration, or minimal access for the typical use case.</li>
+<li data-seg="23" data-seg-kind="list">A right <strong>denied by default</strong> certainly leaves the system in a secure state. It may annoy users, but <strong>the user will tell the admin</strong> if they lack a needed right.</li>
+<li data-seg="24" data-seg-kind="list">A right <strong>granted by default</strong> may make the system insecure in some contexts. The admin may not think to deny it, and <strong>a user happy to have an extra right won't report it</strong>.</li>
+</ul>
+<h3 data-seg="25" data-seg-kind="heading">Default passwords</h3>
+<ul>
+<li data-seg="26" data-seg-kind="list">A notable case: you need <em>some</em> initial credential. It's critical for <strong>network and IoT devices</strong>, which are reachable over the network. Famous case: the <strong>Mirai botnet</strong>.</li>
+<li data-seg="27" data-seg-kind="list"><strong>The same password on all instances</strong>: known to everyone, attackers included (online repositories). It needs countermeasures, e.g. administration only from trusted interfaces, which is feasible for firewalls but not for many IoT devices.</li>
+<li data-seg="28" data-seg-kind="list"><strong>A different password per instance</strong>: inconvenient to type (e.g. ISP router passwords printed on a label), but secure.</li>
+</ul>
+<h2 data-seg="29" data-seg-kind="heading" id="isolation">Isolation (confinement)</h2>
+<p data-seg="30" data-seg-kind="prose">Separate subjects and objects into <strong>security zones</strong>, often by criticality (administration, engineering, students…), to limit resource sharing and communication between services, users and processes. This limits attacks from one service or user to another.</p>
+<p data-seg="31" data-seg-kind="prose"><strong>Advantages:</strong></p>
+<ul>
+<li data-seg="32" data-seg-kind="list">Incidents in one zone <strong>hardly propagate</strong> to others (e.g. malware spread).</li>
+<li data-seg="33" data-seg-kind="list"><strong>Simplifies</strong> security planning and management (separate responsibilities).</li>
+<li data-seg="34" data-seg-kind="list">Often reduces shared resources and therefore <strong>single points of failure</strong>. Careful: virtualization often <em>hides</em> shared resources, so this may not hold.</li>
+</ul>
+<p data-seg="35" data-seg-kind="prose"><strong>Points of view:</strong></p>
+<ul>
+<li data-seg="36" data-seg-kind="list"><strong>Isolate to protect</strong>: shield a critical subject from the others.</li>
+<li data-seg="37" data-seg-kind="list"><strong>Isolate to contain</strong>: confine a <em>vulnerable</em> subject so it can't harm the others.</li>
+<li data-seg="38" data-seg-kind="list"><strong>Asymmetric isolation</strong>: e.g. admin vs. normal users (the admin can reach users, not vice versa).</li>
+</ul>
+<h2 data-seg="39" data-seg-kind="heading" id="depth">Defence in depth (layered security)</h2>
+<p data-seg="40" data-seg-kind="prose">Given a budget, <strong>splitting it across several countermeasures</strong> often protects better than spending it all on one.</p>
+<ul>
+<li data-seg="41" data-seg-kind="list">All countermeasures must be <strong>active simultaneously</strong>, but <strong>operate differently</strong> (heterogeneity of purpose, not necessarily of vendor).</li>
+<li data-seg="42" data-seg-kind="list">Forcing several countermeasures is usually harder than forcing a single one, however expensive.</li>
+</ul>
+<p data-seg="43" data-seg-kind="prose"><strong>Examples:</strong> requiring consent from several control entities, such as <strong>multi-factor authentication</strong>, <strong>firewalls in series</strong>, splitting a secret across several hosts (secret sharing), <strong>multisignature</strong>, antivirus + firewall + IDS combinations.</p>
+<h2 data-seg="44" data-seg-kind="heading" id="simple">Simplicity (of design)</h2>
+<p data-seg="45" data-seg-kind="prose">Mechanisms and policies must be <strong>as simple as possible</strong>: fewer elements, fewer interactions between them, simpler interfaces and protocols, fewer lines of code, simpler configuration and management.</p>
+<p data-seg="46" data-seg-kind="prose"><strong>Advantages</strong>: few elements means few places to make mistakes (fewer bugs, fewer misconfigurations), and a simple system is easier to understand and fix.</p>
+<blockquote data-seg="47" data-seg-kind="prose"><em>"Quello che non c'è non si rompe"</em> ("What isn't there doesn't break"), H. Ford</blockquote>
+<h2 data-seg="48" data-seg-kind="heading" id="open">Open design</h2>
+<p data-seg="49" data-seg-kind="prose">Security <strong>must not depend on the secrecy</strong> of the design, the implementation or the policy: <strong>no "security through obscurity"</strong>.</p>
+<ul>
+<li data-seg="50" data-seg-kind="list">Security lies in the secrecy of <strong>passwords and cryptographic keys</strong>, which is why those are called "secrets". (This is Kerckhoffs's principle.)</li>
+<li data-seg="51" data-seg-kind="list">It does <strong>not</strong> mean code must be public. It <em>may</em> be, if you accept that bugs will be found; in the long run community code review increases security.</li>
+<li data-seg="52" data-seg-kind="list">Obscurity is acceptable only as a <strong>temporary remedy</strong>, when you're unsure of the correctness of the design, code or policy. It's not a best practice.</li>
+</ul>
+<div class="tbl"><table>
+<thead><tr><th>Widely deployed products</th><th>Ad-hoc products and policies</th></tr></thead>
+<tbody><tr data-seg="53" data-seg-kind="table">
+<td>Benefit from scrutiny by customers and users. Customers consider open designs more trustworthy, which makes them commercially attractive.</td>
+<td>Often kept secret: an organization's policies and mechanisms are rarely bug-free, publishing them would help attackers, and the community-review benefit is minimal (tiny or no community).</td>
+</tr></tbody></table></div>
+<h2 data-seg="54" data-seg-kind="heading" id="usability">Usability (psychological acceptability)</h2>
+<p data-seg="55" data-seg-kind="prose">Mechanisms and policies must <strong>not make it harder for users to access resources</strong>. Otherwise users refuse to use the system, <strong>work around</strong> the restrictions (password post-its, shared accounts), or abandon it. An open, simple design helps gather feedback and so improves usability. It's a difficult goal.</p>
+<h2 data-seg="56" data-seg-kind="heading" id="hetero">Vendor heterogeneity</h2>
+<ul>
+<li data-seg="57" data-seg-kind="list">Use <strong>heterogeneous systems</strong>: services on different platforms (e.g. Windows and Linux) are less likely to fall to the same attacker, because the exploits differ. This connects to defence in depth and isolation.</li>
+<li data-seg="58" data-seg-kind="list">High heterogeneity is hard: there are few real alternatives (how many OSs or web servers do you know?), and it's <strong>harder to manage</strong>. Admins refuse very heterogeneous environments, which is psychological acceptability again.</li>
+</ul>
+<h2 data-seg="59" data-seg-kind="heading" id="tradeoff">Synergy and conflict between principles</h2>
+<p data-seg="60" data-seg-kind="prose">Principles often <strong>conflict</strong>. Typically <strong>usability and simplicity conflict with all the others</strong>. Good design balances the principles with the budget and other (e.g. technological) constraints.</p>
+<div class="tbl"><table>
+<thead><tr><th style="color:var(--tip)">Synergy (reinforce each other)</th><th style="color:var(--warn)">Antagonism (conflict)</th></tr></thead>
+<tbody><tr data-seg="61" data-seg-kind="table">
+<td><ul>
+<li>least privilege ↔ secure defaults</li>
+<li>least privilege ↔ complete mediation</li>
+<li>least privilege ↔ isolation</li>
+<li>secure defaults ↔ complete mediation</li>
+<li>secure defaults ↔ isolation</li>
+<li>complete mediation ↔ isolation</li>
+<li>defence in depth ↔ isolation</li>
+<li>simplicity ↔ open design</li>
+<li>usability ↔ open design</li>
+</ul></td>
+<td><ul>
+<li>usability ↔ least privilege</li>
+<li>usability ↔ secure defaults</li>
+<li>usability ↔ heterogeneity</li>
+<li>usability ↔ defence in depth</li>
+<li>usability ↔ complete mediation</li>
+<li>usability ↔ isolation</li>
+<li>heterogeneity ↔ secure defaults</li>
+<li>heterogeneity ↔ simplicity</li>
+<li>simplicity ↔ defence in depth</li>
+</ul></td>
+</tr></tbody></table></div>
+<p class="muted" data-seg="62" data-seg-kind="prose" style="font-size:14px">Read from the arrow diagram on slide 17. Check the original if a specific pair matters for the exam.</p>
+<h2 data-seg="63" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="64" data-seg-kind="quiz-q">Why are whitelists preferred to blacklists under least privilege?</summary><div data-seg="65" data-seg-kind="quiz-a">With a whitelist, forgetting something means denying a right (safe and noticed); with a blacklist, forgetting means granting a right (unsafe and unnoticed).</div></details>
+<details><summary data-seg="66" data-seg-kind="quiz-q">Give the UNIX example of a violation of complete mediation.</summary><div data-seg="67" data-seg-kind="quiz-a">Access control is checked only at <code>open()</code>; later reads and writes on the file descriptor aren't checked, so revoking permissions doesn't affect files already open.</div></details>
+<details><summary data-seg="68" data-seg-kind="quiz-q">Why are deny-by-default configurations self-correcting?</summary><div data-seg="69" data-seg-kind="quiz-a">A user missing a needed right complains to the admin, while a user with an unnecessary right never reports it.</div></details>
+<details><summary data-seg="70" data-seg-kind="quiz-q">Same default password vs per-device password?</summary><div data-seg="71" data-seg-kind="quiz-a">Same: easy, but publicly known (Mirai), so it needs compensating controls. Per-device: secure but inconvenient.</div></details>
+<details><summary data-seg="72" data-seg-kind="quiz-q">"Isolate to protect" vs "isolate to contain"?</summary><div data-seg="73" data-seg-kind="quiz-a">Protect: shield a critical subject from others. Contain: confine a vulnerable subject so it can't harm others.</div></details>
+<details><summary data-seg="74" data-seg-kind="quiz-q">What makes defence in depth effective?</summary><div data-seg="75" data-seg-kind="quiz-a">Multiple countermeasures active simultaneously, operating in different ways, so the attacker must defeat all of them.</div></details>
+<details><summary data-seg="76" data-seg-kind="quiz-q">Does open design require publishing source code?</summary><div data-seg="77" data-seg-kind="quiz-a">No. It requires that security not depend on keeping the design secret; secrecy belongs to keys and passwords. Publishing is optional.</div></details>
+<details><summary data-seg="78" data-seg-kind="quiz-q">Which principles typically conflict with the others?</summary><div data-seg="79" data-seg-kind="quiz-a">Usability and simplicity.</div></details>
+</div>
+<div class="pager"><a href="10_pianificazione.html"><small>← Previous</small>Security planning</a><a href="12_models.html"><small>Next →</small>AAA, DAC, MAC models</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/11_design_principles.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

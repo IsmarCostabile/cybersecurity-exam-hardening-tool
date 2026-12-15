@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>SQL Injection</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#overview">Overview</a></li>
+<li><a href="#login">Login bypass</a></li>
+<li><a href="#union">UNION-based</a></li>
+<li><a href="#schema">information_schema</a></li>
+<li><a href="#blind">Blind (boolean)</a></li>
+<li><a href="#time">Time-based</a></li>
+<li><a href="#prevent">Prevention</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lab 04 · Web security in practice</div>
+<h1>SQL injection</h1>
+<div class="src">Source: <code>04_SQL_Injection.pdf</code> (55 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+SQL injection happens when untrusted input is concatenated into a query: <strong>the DBMS can't tell data from code</strong>. There are three families, depending on what the attacker can observe:
+<ul>
+<li><strong>Logic change</strong>, e.g. login bypass with an always-true condition.</li>
+<li><strong>UNION-based</strong>: query results are shown in the page. You need the column count (found with <code>ORDER BY</code> or brute force) and the schema (from <code>information_schema</code>).</li>
+<li><strong>Blind</strong>: you only see true/false (boolean) or the response time (time-based), so data is extracted one character at a time.</li>
+</ul>
+Prevention: escaping (weakest) &lt; <strong>prepared statements</strong> &lt; <strong>ORM</strong>. Never trust any data.
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="overview">Overview</h2>
+<p data-seg="3" data-seg-kind="prose">Almost every web app stores data in a database, usually a relational one. SQL injection is similar to <a href="04_command_injection.html">code injection</a>: untrusted data makes its way into a <strong>SQL query</strong>, so the attacker can execute <em>their</em> query on the database.</p>
+<p data-seg="4" data-seg-kind="prose">Finding it works like finding other injections: submit characters that are special in SQL, <code>'</code>, <code>"</code>, <code>\</code>, <code>`</code>, and watch for database errors or changed behaviour.</p>
+<h2 data-seg="5" data-seg-kind="heading" id="login">A simple case: login bypass</h2>
+<p data-seg="6" data-seg-kind="prose">The query is built dynamically from user input:</p>
+<pre data-seg="7" data-seg-kind="code"><code>$q = "SELECT * FROM users WHERE email = '" . $_POST['email'] . "'
+      AND password = '" . $_POST['password'] . "'";
+<span class="c">// login succeeds if the query returns a row</span></code></pre>
+<p data-seg="8" data-seg-kind="prose">Normal input gives <code>… WHERE email = 'admin@site.com' AND password = 'foobar'</code>. With <code>email = <span class="r">' or 1=1 -- </span></code>:</p>
+<pre data-seg="9" data-seg-kind="code"><code>SELECT * FROM users WHERE email = '<span class="r">' or 1=1 -- </span>' and password = ''
+                                      └─always true─┘ └─ comment: rest ignored</code></pre>
+<p data-seg="10" data-seg-kind="prose">The quote closes the string, <code>or 1=1</code> makes the WHERE clause always true, and <code>-- </code> (with a trailing space in MySQL) comments out the password check. The query returns rows, so login succeeds. The injection <strong>changes the application's logic flow</strong>.</p>
+<h2 data-seg="11" data-seg-kind="heading" id="union">UNION-based SQL injection</h2>
+<p data-seg="12" data-seg-kind="prose">Beyond changing logic, the attacker usually wants to <strong>steal data</strong>. The simplest case is when the vulnerable query's <strong>result is displayed in the page</strong>: make the query return what you want, then read it.</p>
+<p data-seg="13" data-seg-kind="prose"><code>UNION</code> combines the results of two SELECTs into one result set:</p>
+<pre data-seg="14" data-seg-kind="code"><code>SELECT column_1, column_2 FROM table1
+UNION
+SELECT column_3, column_4 FROM table2;     <span class="c">-- rows of table1 followed by rows of table2</span></code></pre>
+<div class="box def" data-seg="15" data-seg-kind="box"><b>UNION constraints</b>
+<ol><li>Both SELECTs must have the <strong>same number of columns</strong>.</li>
+<li>Columns must have compatible <strong>data types</strong> (depending on the DBMS/app; an app expecting an integer may break on a string).</li></ol>
+</div>
+<p data-seg="16" data-seg-kind="prose">Given <code>SELECT column_1 FROM table WHERE column_2 = $input</code>, the payload <code>1 UNION SELECT secret FROM secrets</code> returns every <code>column_1</code> row <em>plus</em> every secret.</p>
+<h3 data-seg="17" data-seg-kind="heading">Step 1: find the number of columns</h3>
+<p data-seg="18" data-seg-kind="prose">In black-box testing you don't know the query, e.g. <code>SELECT id,title,body FROM posts WHERE id = $input</code> has 3 columns. There are two methods:</p>
+<div class="tbl"><table>
+<thead><tr><th>Brute force with UNION</th><th>ORDER BY (more efficient)</th></tr></thead>
+<tbody><tr data-seg="19" data-seg-kind="table">
+<td><pre><code>1 UNION SELECT 1        ← error
+1 UNION SELECT 1,2      ← error
+1 UNION SELECT 1,2,3    ← OK → 3</code></pre></td>
+<td><pre><code>1 ORDER BY 1   ← OK
+1 ORDER BY 2   ← OK
+1 ORDER BY 4   ← error
+1 ORDER BY 3   ← OK → 3</code></pre>
+<code>ORDER BY n</code> sorts by the n-th column and errors if n &gt; the number of columns, so you can do an exponential/binary search.</td>
+</tr></tbody></table></div>
+<h3 data-seg="20" data-seg-kind="heading">Step 2: make the first query return nothing</h3>
+<p data-seg="21" data-seg-kind="prose">Pages often display only the <strong>first row</strong> (e.g. <code>LIMIT 1</code> for a single blog post). UNION <em>appends</em> rows, so you must make the original SELECT return nothing by injecting an <strong>always-false</strong> condition:</p>
+<pre data-seg="22" data-seg-kind="code"><code>SELECT c_1,c_2,c_3 FROM table WHERE c_1 = 1 <span class="r">AND 1=0 UNION SELECT 1,2,3</span></code></pre>
+<p data-seg="23" data-seg-kind="prose">The page then shows <code>1, 2, 3</code> where the content used to be, which tells you <em>which columns are displayed</em>.</p>
+<h2 data-seg="24" data-seg-kind="heading" id="schema">Step 3: learn the schema via <code>INFORMATION_SCHEMA</code></h2>
+<p data-seg="25" data-seg-kind="prose">In black-box you also don't know table and column names. Many DBMSs expose metadata in a special schema. The slides use MySQL, but PostgreSQL and MSSQL are similar and SQLite uses <code>sqlite_master</code>.</p>
+<div class="tbl"><table>
+<thead><tr><th>Table</th><th>Contains</th><th>Query</th></tr></thead>
+<tbody>
+<tr data-seg="26" data-seg-kind="table"><td><code>information_schema.schemata</code></td><td>All schemas (databases)</td><td><code>SELECT schema_name FROM information_schema.schemata</code></td></tr>
+<tr data-seg="27" data-seg-kind="table"><td><code>information_schema.tables</code></td><td>All tables</td><td><code>SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()</code></td></tr>
+<tr data-seg="28" data-seg-kind="table"><td><code>information_schema.columns</code></td><td>All columns</td><td><code>SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = DATABASE()</code></td></tr>
+</tbody></table></div>
+<p data-seg="29" data-seg-kind="prose"><code>DATABASE()</code> returns the current schema. <code>GROUP_CONCAT(...)</code> merges many rows into one string, which is handy when only one row is displayed.</p>
+<h3 data-seg="30" data-seg-kind="heading">Full recap (slides' example)</h3>
+<pre data-seg="31" data-seg-kind="code"><code><span class="c">-- vulnerable: SELECT title, post FROM posts WHERE id = $input   (shows first row only)</span>
+1 UNION SELECT 1                       <span class="c">-- error</span>
+1 UNION SELECT 1, 2                    <span class="c">-- ok → 2 columns</span>
+1 and 1=0 UNION SELECT 1, 2            <span class="c">-- page shows "1" and "2"</span>
+1 and 1=0 UNION SELECT 1, group_concat(table_name,':',column_name)
+          FROM information_schema.columns WHERE table_schema = DATABASE()
+1 and 1=0 UNION SELECT 1, group_concat(username,':',password) FROM users</code></pre>
+<h2 data-seg="32" data-seg-kind="heading" id="blind">Blind SQL injection</h2>
+<p data-seg="33" data-seg-kind="prose">Often the query result is <strong>not readable</strong>. In the login bypass, for instance, all you learn is "login OK / not OK". These are <strong>blind</strong> SQL injections, and you use the injection as a <strong>true/false oracle</strong>: "is the 1st character of the password 'a'? no. 'b'? yes. Is the 2nd 'a'? …"</p>
+<div class="box def" data-seg="34" data-seg-kind="box"><b>General method (slides)</b>
+<ol><li>Find a payload whose result depends <em>only</em> on an injected logical expression.</li>
+<li>Find how to observe the true/false answer.</li>
+<li>Write a simple script to automate the extraction.</li></ol>
+</div>
+<p data-seg="35" data-seg-kind="prose"><strong>Step 1</strong>: inject an <code>AND</code> whose right side is a sub-query you control:</p>
+<pre data-seg="36" data-seg-kind="code"><code>SELECT * FROM posts WHERE id = 1 AND (SELECT 1 WHERE <i>expression</i>) = 1</code></pre>
+<p data-seg="37" data-seg-kind="prose">The whole query returns a row <em>iff</em> the expression is true.</p>
+<p data-seg="38" data-seg-kind="prose"><strong>Comparing characters</strong> uses <code>LIKE</code> or <code>SUBSTR</code>. <code>LIKE</code> wildcards: <code>%</code> = any sequence, <code>_</code> = one character. In MySQL, <code>LIKE</code> is <strong>case-insensitive</strong>.</p>
+<pre data-seg="39" data-seg-kind="code"><code>'foobar' LIKE 'foo'     → false        'foobar' LIKE '%o%'    → true
+'foobar' LIKE 'foo%'    → true         'foobar' LIKE 'fooba_' → true
+
+… AND (SELECT 1 FROM users WHERE id=1 AND password LIKE 'a%') = 1   → false
+… AND (SELECT 1 FROM users WHERE id=1 AND password LIKE 'b%') = 1   → true
+… AND (SELECT 1 FROM users WHERE id=1 AND password LIKE 'ba%') = 1  → …</code></pre>
+<p data-seg="40" data-seg-kind="prose"><strong>Step 2, observing the answer</strong>, depends on the application. Usually row vs. no row makes a small difference in the page or causes an error. Otherwise, use time.</p>
+<h2 data-seg="41" data-seg-kind="heading" id="time">Time-based SQL injection</h2>
+<p data-seg="42" data-seg-kind="prose">When true and false produce <em>identical</em> pages, make the query <strong>sleep conditionally</strong> and measure response time. This exposes otherwise completely invisible injections:</p>
+<pre data-seg="43" data-seg-kind="code"><code>SELECT sleep(1) FROM secrets WHERE secret LIKE 'a%' LIMIT 1   <span class="c">-- sleeps 1s only if true</span></code></pre>
+<div class="tbl"><table>
+<thead><tr><th>Type</th><th>What the attacker observes</th><th>Technique</th></tr></thead>
+<tbody>
+<tr data-seg="44" data-seg-kind="table"><td>Logic change</td><td>Behaviour (e.g. logged in)</td><td><code>' or 1=1 -- </code></td></tr>
+<tr data-seg="45" data-seg-kind="table"><td>UNION-based</td><td>Query results in the page</td><td>Column count → <code>AND 1=0 UNION SELECT</code> → information_schema</td></tr>
+<tr data-seg="46" data-seg-kind="table"><td>Error-based</td><td>DB error messages</td><td>Useful for detection; error contents may leak data</td></tr>
+<tr data-seg="47" data-seg-kind="table"><td>Blind (boolean)</td><td>Page differs on true/false</td><td>Oracle + <code>LIKE</code>/<code>SUBSTR</code>, char by char</td></tr>
+<tr data-seg="48" data-seg-kind="table"><td>Time-based</td><td>Only response time</td><td>Conditional <code>sleep()</code></td></tr>
+</tbody></table></div>
+<h2 data-seg="49" data-seg-kind="heading" id="prevent">Preventing SQL injection</h2>
+<div class="box tip" data-seg="50" data-seg-kind="box"><b>General rule</b>Whatever method you use: <strong>don't trust any data</strong>.</div>
+<div class="tbl"><table>
+<thead><tr><th>Method</th><th>How it works</th><th>Assessment</th></tr></thead>
+<tbody>
+<tr data-seg="51" data-seg-kind="table"><td><strong>Escape everything</strong></td><td>Replace dangerous characters with escaped versions (<code>'</code> → <code>\'</code>)</td><td>Simplest but <strong>least effective</strong>: error-prone (easy to forget one input in a big app), and only as good as the escaping function. <code>addslashes</code> had multibyte-charset bypasses.</td></tr>
+<tr data-seg="52" data-seg-kind="table"><td><strong>Prepared statements</strong></td><td>The query <em>code</em> and the <em>data</em> are sent <strong>separately</strong>, so the DB knows which part is SQL and which is data</td><td>Much better, less error-prone</td></tr>
+<tr data-seg="53" data-seg-kind="table"><td><strong>ORM</strong> (object-relational mapping)</td><td>The programmer manipulates objects and the ORM generates queries</td><td><strong>Best</strong>: you avoid writing queries entirely</td></tr>
+</tbody></table></div>
+<pre data-seg="54" data-seg-kind="code"><code><span class="g">// PHP PDO prepared statement</span>
+$sth = $dbh-&gt;prepare('SELECT * FROM users WHERE username = :username AND password = :password');
+$sth-&gt;bindParam(':username', $username);
+$sth-&gt;bindParam(':password', $password);
+$sth-&gt;execute();</code></pre>
+<p data-seg="55" data-seg-kind="prose">Defence in depth (from the theory lectures): the DB account used by the web app should have <strong>least privilege</strong>, and passwords should be stored hashed with salt (see <a href="13_system_security.html">system security</a>), so a dump of <code>users</code> doesn't reveal them directly.</p>
+<h2 data-seg="56" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="57" data-seg-kind="quiz-q">Why does <code>' or 1=1 -- </code> bypass a login?</summary><div data-seg="58" data-seg-kind="quiz-a">The quote closes the string literal, <code>or 1=1</code> makes the WHERE clause always true, and <code>-- </code> comments out the rest (the password check). The query returns rows, so the app thinks the credentials are valid.</div></details>
+<details><summary data-seg="59" data-seg-kind="quiz-q">What two conditions must hold for a UNION to work?</summary><div data-seg="60" data-seg-kind="quiz-a">The same number of columns in both SELECTs, and compatible data types per column.</div></details>
+<details><summary data-seg="61" data-seg-kind="quiz-q">How does ORDER BY reveal the number of columns?</summary><div data-seg="62" data-seg-kind="quiz-a"><code>ORDER BY n</code> errors when n exceeds the number of selected columns, so the largest n that works is the column count (found by binary search).</div></details>
+<details><summary data-seg="63" data-seg-kind="quiz-q">Why inject <code>AND 1=0</code> before the UNION?</summary><div data-seg="64" data-seg-kind="quiz-a">The page shows only the first row; making the original query return nothing ensures the first displayed row comes from the attacker's SELECT.</div></details>
+<details><summary data-seg="65" data-seg-kind="quiz-q">Which tables in information_schema give table and column names?</summary><div data-seg="66" data-seg-kind="quiz-a"><code>information_schema.tables</code> (table_name, table_schema) and <code>information_schema.columns</code> (table_name, column_name).</div></details>
+<details><summary data-seg="67" data-seg-kind="quiz-q">Blind vs time-based?</summary><div data-seg="68" data-seg-kind="quiz-a">Blind (boolean): the page differs depending on whether the injected condition is true. Time-based: no visible difference, so a conditional sleep makes the truth value observable via response time.</div></details>
+<details><summary data-seg="69" data-seg-kind="quiz-q">Why are prepared statements better than escaping?</summary><div data-seg="70" data-seg-kind="quiz-a">They separate code from data at the protocol level, so input is never parsed as SQL. Escaping is error-prone (easy to forget) and relies on the escaping function being bug-free.</div></details>
+</div>
+<div class="pager"><a href="04_command_injection.html"><small>← Previous</small>Command &amp; code injection</a><a href="06_file_disclosure_ssrf.html"><small>Next →</small>File disclosure &amp; SSRF</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/05_sql_injection.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>

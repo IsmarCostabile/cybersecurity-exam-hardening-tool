@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Software Vulnerabilities Intro</title>
+<link href="style.css" rel="stylesheet"/>
+</head>
+<body>
+<div class="topbar"><a class="brand" href="index.html">[CySec] P1</a><span class="spacer"></span><a class="nav" href="index.html">All lectures</a></div>
+<div class="wrap">
+<nav class="toc"><h4>On this page</h4><ol>
+<li><a href="#source">Untrusted software sources</a></li>
+<li><a href="#correct">Correctness</a></li>
+<li><a href="#input">Missing input validation</a></li>
+<li><a href="#contract">By contract vs. defensive</a></li>
+<li><a href="#trusted">Trusted vs. untrusted input</a></li>
+<li><a href="#effects">Effects &amp; detection</a></li>
+<li><a href="#disclosure">Disclosure &amp; lifecycle</a></li>
+<li><a href="#market">Cybercrime market</a></li>
+<li><a href="#db">CERTs &amp; vuln databases</a></li>
+<li><a href="#stats">Statistics</a></li>
+<li><a href="#quiz">Self-check</a></li>
+</ol></nav>
+<main>
+<header class="lecture-head" data-seg="0" data-seg-kind="intro">
+<div class="kicker">Lecture 02 · Vulnerabilities &amp; threats</div>
+<h1>Software vulnerabilities: introduction</h1>
+<div class="src">Source: <code>031_vulnerabiliySoftware_intro.pdf</code> (27 slides)</div>
+</header>
+<div class="tldr" data-seg="1" data-seg-kind="tldr"><b>TL;DR</b>
+A <strong>correct</strong> program maps every input that satisfies the <em>preconditions</em> to an output that satisfies the <em>postconditions</em>. But correctness isn't enough: a correct program is <strong>vulnerable</strong> if some <strong>malformed input</strong> (violating the preconditions) isn't checked and handled. It becomes a <strong>threat</strong> when that input comes from an <strong>untrusted source</strong>, meaning a source that has <em>fewer rights</em> than the process. Vulnerabilities are reported to CERTs, catalogued as CVEs in NVD, and traded as zero-days in the cybercrime market.
+</div>
+<h2 data-seg="2" data-seg-kind="heading" id="source">Software from untrusted sources</h2>
+<p data-seg="3" data-seg-kind="prose">Directly running software from an untrusted source (malicious sites, trojans spread via social media or e-mail) is a serious threat. Here the vulnerability is <strong>the inexperienced user</strong>, not the IT system. The countermeasures are <strong>training</strong>, plus technical measures that prevent execution (e.g. application allow-listing).</p>
+<p data-seg="4" data-seg-kind="prose">…but <strong>a trusted source isn't enough</strong>. Software from a trusted source can still contain logic errors (against its requirements), mishandle edge cases or unexpected input, or make too many <em>assumptions</em> about its execution environment.</p>
+<h2 data-seg="5" data-seg-kind="heading" id="correct">Program correctness</h2>
+<figure data-seg="6" data-seg-kind="figure">
+<svg aria-label="Input, processing, output with pre and post conditions, plus validation" role="img" viewbox="0 0 700 170">
+<defs><marker id="a2" markerheight="7" markerwidth="7" orient="auto" refx="9" refy="5" viewbox="0 0 10 10"><path class="acc" d="M0,0 L10,5 L0,10 z"></path></marker></defs>
+<rect class="box-s" height="50" rx="8" width="120" x="20" y="40"></rect><text font-weight="600" text-anchor="middle" x="80" y="70">input</text>
+<rect class="box-a" height="50" rx="8" width="140" x="290" y="40"></rect><text font-weight="600" text-anchor="middle" x="360" y="70">processing</text>
+<rect class="box-s" height="50" rx="8" width="120" x="560" y="40"></rect><text font-weight="600" text-anchor="middle" x="620" y="70">output</text>
+<rect class="box-t" height="40" rx="6" width="100" x="165" y="45"></rect><text font-size="13" text-anchor="middle" x="215" y="70">validation</text>
+<path class="line" d="M140 65 H163" marker-end="url(#a2)" stroke-width="2"></path>
+<path class="line" d="M265 65 H288" marker-end="url(#a2)" stroke-width="2"></path>
+<path class="line" d="M430 65 H558" marker-end="url(#a2)" stroke-width="2"></path>
+<text class="muted" font-size="13" text-anchor="middle" x="80" y="25">preconditions</text>
+<text class="muted" font-size="13" text-anchor="middle" x="620" y="25">postconditions</text>
+<path class="line" d="M215 85 V130 H330" marker-end="url(#a2)" stroke-dasharray="4 3" stroke-width="1.5"></path>
+<rect class="box-w" height="36" rx="6" width="140" x="332" y="112"></rect><text font-size="13" text-anchor="middle" x="402" y="135">error handling</text>
+<text class="muted" font-size="12" text-anchor="middle" x="215" y="160">malformed input</text>
+</svg>
+<figcaption>Correctness covers the well-formed path; validation + error handling cover the malformed one</figcaption>
+</figure>
+<div class="box def" data-seg="7" data-seg-kind="box"><b>Definition: correct program</b>
+A program is <strong>correct</strong> when, <em>for every input satisfying the preconditions</em>, the output satisfies the postconditions. This assumes (i.e. <em>trusts</em>) that the designer actually has clear pre/postconditions, which are the requirements.
+</div>
+<p data-seg="8" data-seg-kind="prose">Incorrect programs are a threat because they do unexpected things. The countermeasures are programmer training focused on correctness against <em>formally described</em> requirements, and testing.</p>
+<h2 data-seg="9" data-seg-kind="heading" id="input">The real problem: unexpected input</h2>
+<p data-seg="10" data-seg-kind="prose">Correctness only talks about inputs that <em>satisfy</em> the preconditions. Nothing guarantees that real input will.</p>
+<div class="box def" data-seg="11" data-seg-kind="box"><b>Definition: vulnerability from missing input validation</b>
+A <em>correct</em> program is <strong>vulnerable</strong> when there exists an input that <strong>does not satisfy the preconditions</strong> (malformed) for which there is <strong>no adequate validation and error handling</strong>. Typically the check either doesn't exist, or it doesn't catch <em>all</em> malformed inputs.
+</div>
+<p data-seg="12" data-seg-kind="prose">This one definition underlies almost every vulnerability in the course: buffer overflow, SQL injection, command injection, XSS, path traversal… all of them are malformed input that slipped past validation.</p>
+<h2 data-seg="13" data-seg-kind="heading" id="contract">Two opposite approaches: <em>by contract</em> vs. <em>defensive</em></h2>
+<p data-seg="14" data-seg-kind="prose">A <strong>contract</strong> between caller and callee is precondition + postcondition (crucial for method/function calls).</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Design by contract</th><th>Defensive programming</th></tr></thead>
+<tbody>
+<tr data-seg="15" data-seg-kind="table"><td>Who checks preconditions?</td><td>Nobody: the callee <strong>assumes</strong> they hold</td><td>The callee <strong>doesn't trust</strong> the caller and checks</td></tr>
+<tr data-seg="16" data-seg-kind="table"><td>Efficiency</td><td>Efficient</td><td>Inefficient (redundant checks)</td></tr>
+<tr data-seg="17" data-seg-kind="table"><td>Typical use</td><td>Official releases</td><td>Development and debugging</td></tr>
+<tr data-seg="18" data-seg-kind="table"><td>Security</td><td>Dangerous at trust boundaries</td><td><strong>Essential for security</strong>. Use it in releases <strong>where strictly necessary</strong>, i.e. on <em>untrusted input</em></td></tr>
+</tbody></table></div>
+<h2 data-seg="19" data-seg-kind="heading" id="trusted">Trusted vs. untrusted input</h2>
+<p data-seg="20" data-seg-kind="prose">Consider a process <strong>P</strong> (a running program). P has many inputs: stdin, sockets, environment variables, files… Each input datum has a <strong>source S</strong>, the subject that <em>created</em> the datum.</p>
+<div class="box def" data-seg="21" data-seg-kind="box"><b>Definition</b>
+<p>S is <strong>untrusted</strong> if <strong>P has some right that S does not have</strong> (on at least one object).</p>
+<p>S is <strong>trusted</strong> if P's rights are all <strong>equal to or fewer than</strong> S's.</p>
+</div>
+<p data-seg="22" data-seg-kind="prose">The intuition: if S already has every right P has, S gains nothing by subverting P. If P is more powerful than S, then S controlling P's behaviour through crafted input is a <strong>privilege gain</strong>.</p>
+<div class="box def" data-seg="23" data-seg-kind="box"><b>From vulnerability to threat</b>
+A vulnerable program becomes a <strong>threat</strong> when its input comes from an <strong>untrusted source</strong>. The source can then exploit the vulnerability to perform operations it otherwise couldn't.
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Process P</th><th>Untrusted input</th><th>Right P has that S lacks</th></tr></thead>
+<tbody>
+<tr data-seg="24" data-seg-kind="table"><td>Browser</td><td>Web pages</td><td>Write to the user's home directory</td></tr>
+<tr data-seg="25" data-seg-kind="table"><td>Web server</td><td>HTTP requests</td><td>Read the host filesystem</td></tr>
+<tr data-seg="26" data-seg-kind="table"><td>Mail client (MUA)</td><td>E-mails</td><td>Write to the user's home directory</td></tr>
+<tr data-seg="27" data-seg-kind="table"><td><code>passwd</code> (setuid root)</td><td>Its command-line parameters</td><td>Modify <code>/etc/passwd</code> (<code>/etc/shadow</code>)</td></tr>
+</tbody></table></div>
+<p data-seg="28" data-seg-kind="prose">The same applies to any application that processes documents or programs obtained via e-mail, web or FTP: office suites, PDF viewers, and even "safe" interpreters (the browser's JVM/JS engine, virtualization, sandboxes).</p>
+<div class="box note" data-seg="29" data-seg-kind="box"><b>Sandboxes</b>
+A <strong>sandbox</strong> runs software so as to avoid all side effects of its execution, including malicious ones. But <strong>the sandbox itself may have bugs</strong> (sandbox escapes are a whole class of exploits).
+</div>
+<h2 data-seg="30" data-seg-kind="heading" id="effects">Effects of an attack and how to spot a vulnerability</h2>
+<p data-seg="31" data-seg-kind="prose">With unvalidated input, behaviour is unpredictable:</p>
+<ul>
+<li data-seg="32" data-seg-kind="list">Typically a <strong>crash</strong>, if the input contains an innocent error.</li>
+<li data-seg="33" data-seg-kind="list">In the worst case <strong>arbitrary operations</strong> (e.g. formatting your disk).</li>
+<li data-seg="34" data-seg-kind="list">If the input is crafted by an attacker, <strong>the attacker decides what the program executes</strong>.</li>
+</ul>
+<p data-seg="35" data-seg-kind="prose"><strong>Any anomalous behaviour</strong> (on well-formed or, more often, malformed input) may indicate a vulnerability. Notable symptoms:</p>
+<ul>
+<li data-seg="36" data-seg-kind="list"><strong>Crash</strong>: typical of compiled programs (memory corruption → buffer overflow?)</li>
+<li data-seg="37" data-seg-kind="list"><strong>Database error</strong>: typical of web applications (→ SQL injection?)</li>
+<li data-seg="38" data-seg-kind="list"><strong>Interpreter error</strong>: for interpreted programs (→ code injection?)</li>
+</ul>
+<div class="box warn" data-seg="39" data-seg-kind="box"><b>"…but it's hard to exploit"</b>
+Whether a vulnerability is hard to exploit is <strong>not the user's call</strong>. Attackers routinely produce exploits for vulnerabilities that look unusable. Treat every vulnerability as exploitable.
+</div>
+<h2 data-seg="40" data-seg-kind="heading" id="disclosure">Responsible disclosure and the vulnerability lifecycle</h2>
+<p data-seg="41" data-seg-kind="prose">Whoever finds a vulnerability in well-known software should notify their <strong>CERT/CSIRT</strong>, which:</p>
+<ol>
+<li data-seg="42" data-seg-kind="list">verifies the vulnerability exists,</li>
+<li data-seg="43" data-seg-kind="list">notifies the vendor,</li>
+<li data-seg="44" data-seg-kind="list">after some time (<strong>15–30 days</strong>) publishes a <strong>security advisory</strong> (web, mailing list).</li>
+</ol>
+<figure data-seg="45" data-seg-kind="figure">
+<svg aria-label="Risk level over time across the vulnerability lifecycle" role="img" viewbox="0 0 720 280">
+<path class="line" d="M50 20 V240 H700" stroke-width="1.5"></path>
+<text class="muted" font-size="12" text-anchor="middle" transform="rotate(-90 20 130)" x="20" y="130">risk level</text>
+<text class="muted" font-size="12" text-anchor="end" x="690" y="262">time</text>
+<polyline fill="none" points="50,235 110,235 110,120 175,95 245,60 330,75 410,90 490,100 560,150 640,215 670,232" stroke="var(--warn)" stroke-dasharray="7 4" stroke-width="2.5"></polyline>
+<g font-size="11">
+<circle class="acc" cx="110" cy="120" r="4"></circle><text text-anchor="middle" x="110" y="140">discovered</text>
+<circle class="acc" cx="175" cy="95" r="4"></circle><text text-anchor="middle" x="175" y="85">made public</text>
+<circle class="acc" cx="245" cy="60" r="4"></circle><text text-anchor="middle" x="245" y="48">known to vendor</text>
+<circle class="acc" cx="330" cy="75" r="4"></circle><text text-anchor="middle" x="330" y="105">vendor notifies clients</text>
+<circle class="acc" cx="410" cy="90" r="4"></circle><text text-anchor="middle" x="410" y="70">IDS/VA tools updated</text>
+<circle class="acc" cx="490" cy="100" r="4"></circle><text text-anchor="middle" x="490" y="125">patch published</text>
+<circle class="acc" cx="560" cy="150" r="4"></circle><text text-anchor="end" x="560" y="140">patch widely known</text>
+<circle class="acc" cx="640" cy="215" r="4"></circle><text text-anchor="end" x="640" y="205">patch installed everywhere</text>
+</g>
+</svg>
+<figcaption>Risk rises from discovery, peaks around public disclosure, and only falls once patches are actually deployed (redrawn from slide 19)</figcaption>
+</figure>
+<p data-seg="46" data-seg-kind="prose">Note that risk keeps rising <em>after</em> the patch is published. The patch itself tells attackers where the bug is (patch diffing), and risk only drops to zero when <strong>every affected system is patched</strong>.</p>
+<h2 data-seg="47" data-seg-kind="heading" id="market">The cybercrime market</h2>
+<ul>
+<li data-seg="48" data-seg-kind="list"><strong>Zero-day</strong>: a vulnerability not yet publicly known. It is valuable to malware developers and is sold on illicit markets in the <strong>dark web</strong> (encrypted, untraceable networks such as <strong>Tor</strong>).</li>
+<li data-seg="49" data-seg-kind="list">Other goods traded: exploits, viruses, <strong>zombies</strong> (compromised machines), <strong>botnets</strong> (coordinated zombies, increasingly sold <em>as-a-service</em>), login credentials, credit card numbers, personal data.</li>
+<li data-seg="50" data-seg-kind="list">There is a whole <strong>value chain</strong>, e.g. <em>Ransomware-as-a-Service</em> (Meland et al., 2020): developers, affiliates, initial-access brokers, money launderers…</li>
+<li data-seg="51" data-seg-kind="list">Price list (Kaspersky 2009, indicative): botnet DDoS from $50 to thousands of dollars per 24h; bank account details $1–1,500; 1M e-mail addresses $20–100; per-install malware $0.30–1.50 (from $3 in China to $120 in the US per infected PC).</li>
+</ul>
+<h2 data-seg="52" data-seg-kind="heading" id="db">CERTs and vulnerability databases</h2>
+<ul>
+<li data-seg="53" data-seg-kind="list">CERTs/CSIRTs also do coordination, disclosure and incident-response support. They <em>should</em> collaborate, but rarely do.</li>
+<li data-seg="54" data-seg-kind="list">Italian CSIRT: <a href="https://www.csirt.gov.it">csirt.gov.it</a>, part of the <em class="it">Agenzia per la Cybersicurezza Nazionale (ACN)</em>.</li>
+<li data-seg="55" data-seg-kind="list"><strong>NVD</strong> (National Vulnerability Database, nvd.nist.gov) and <strong>CVE</strong> (Common Vulnerabilities and Exposures, cve.mitre.org) are the canonical databases. Others: SANS, SecurityFocus/Bugtraq, and vendor security pages.</li>
+</ul>
+<h3 data-seg="56" data-seg-kind="heading">Anatomy of an advisory: CVE-2005-2308</h3>
+<pre data-seg="57" data-seg-kind="code"><code>Overview:  JPEG decoder in Internet Explorer allows remote attackers to cause
+           DoS (CPU/crash) and possibly execute arbitrary code via crafted JPEGs
+Impact:    <span class="k">CVSS Severity 8.0 (High)</span>, remotely exploitable
+           provides user account access, disruption of service
+Vulnerable: Microsoft Internet Explorer 6.0 SP2
+CVSS vector: AV:R/AC:L/Au:NR/C:P/I:P/A:C
+Type:      Buffer Overflow, Design Error</code></pre>
+<p data-seg="58" data-seg-kind="prose">How to read the CVSS vector: <strong>AV</strong>:R = attack vector remote, <strong>AC</strong>:L = low attack complexity, <strong>Au</strong>:NR = no authentication required, <strong>C/I/A</strong> = impact on confidentiality/integrity/availability (P = partial, C = complete). This JPEG case is a textbook example of untrusted input (an image from a web page) hitting a vulnerable parser.</p>
+<h2 data-seg="59" data-seg-kind="heading" id="stats">How common is missing input validation?</h2>
+<p data-seg="60" data-seg-kind="prose">The professor estimated this from NVD JSON feeds by counting keywords in the description field:</p>
+<div class="tbl"><table>
+<thead><tr><th>Year</th><th>Total records</th><th>Missing input check (XSS, CSRF, php, buffer, sql)</th><th>Biggest single category</th></tr></thead>
+<tbody>
+<tr data-seg="61" data-seg-kind="table"><td>2012</td><td>5,834</td><td><strong>43.5%</strong></td><td>XSS 14.7%</td></tr>
+<tr data-seg="62" data-seg-kind="table"><td>2015</td><td>8,526</td><td>33.6%</td><td>XSS 11.6%</td></tr>
+<tr data-seg="63" data-seg-kind="table"><td>2017</td><td>16,509</td><td>26.1%</td><td>buffer 8.0%</td></tr>
+<tr data-seg="64" data-seg-kind="table"><td>2019</td><td>16,370</td><td>27.2%</td><td>XSS 8.7%</td></tr>
+<tr data-seg="65" data-seg-kind="table"><td>2020</td><td>18,282</td><td>28.2%</td><td>XSS 9.1%</td></tr>
+<tr data-seg="66" data-seg-kind="table"><td>2021 (partial)</td><td>11,385</td><td>24.6%</td><td>XSS 7.6%</td></tr>
+</tbody></table></div>
+<p data-seg="67" data-seg-kind="prose">The takeaway: about <strong>a quarter to a half</strong> of all published vulnerabilities come from missing input validation, and <strong>XSS</strong> is consistently the most frequent. Other categories (configuration, defaults, passwords, firmware, android) are each only around 2–7%.</p>
+<h2 data-seg="68" data-seg-kind="heading" id="quiz">Self-check</h2>
+<div class="quiz">
+<details><summary data-seg="69" data-seg-kind="quiz-q">Define "untrusted source" precisely.</summary><div data-seg="70" data-seg-kind="quiz-a">A source S of an input datum to process P is untrusted if P has at least one right (on some object) that S doesn't have. Otherwise (P's rights ⊆ S's rights) it's trusted.</div></details>
+<details><summary data-seg="71" data-seg-kind="quiz-q">Why is <code>passwd</code>'s command line untrusted input?</summary><div data-seg="72" data-seg-kind="quiz-a">passwd runs setuid root and can modify /etc/passwd and /etc/shadow; the user invoking it cannot. So the user (the source of the arguments) has fewer rights than the process.</div></details>
+<details><summary data-seg="73" data-seg-kind="quiz-q">When is a correct program still vulnerable?</summary><div data-seg="74" data-seg-kind="quiz-a">When some input that violates the preconditions isn't detected and handled adequately (missing or incomplete validation).</div></details>
+<details><summary data-seg="75" data-seg-kind="quiz-q">By contract vs. defensive: which do you use in a release build, and where?</summary><div data-seg="76" data-seg-kind="quiz-a">By contract in general (efficient). Defensive checks where strictly necessary, i.e. at trust boundaries where input is untrusted.</div></details>
+<details><summary data-seg="77" data-seg-kind="quiz-q">What are the three typical visible symptoms of a vulnerability?</summary><div data-seg="78" data-seg-kind="quiz-a">A crash (compiled code), a database error (web apps), an interpreter error (interpreted code).</div></details>
+<details><summary data-seg="79" data-seg-kind="quiz-q">What does a CERT do when a vulnerability is reported?</summary><div data-seg="80" data-seg-kind="quiz-a">It verifies the vulnerability, notifies the vendor, and after roughly 15–30 days publishes a security advisory.</div></details>
+<details><summary data-seg="81" data-seg-kind="quiz-q">Why does risk not immediately drop when a patch is published?</summary><div data-seg="82" data-seg-kind="quiz-a">The patch reveals the vulnerability to attackers, and many systems remain unpatched. Risk reaches zero only when the patch is installed on all affected systems.</div></details>
+</div>
+<div class="pager"><a href="01_terminologia.html"><small>← Previous</small>Terminology</a><a href="03_web_http.html"><small>Next →</small>Web security: HTTP, PHP, sessions</a></div>
+</main>
+</div>
+
+<script data-cysec-audio="meta" src="audio/02_vuln_software_intro.meta.js"></script>
+<script data-cysec-audio="reader" defer="" src="reader.js"></script>
+</body>
+</html>
