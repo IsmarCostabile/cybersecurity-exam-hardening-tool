@@ -1,0 +1,14 @@
+vedo l'endpoint /admin/init che mi restituisce uno username di un nuovo admin
+
+es.: admin-150651267a740ed65f186da5f61f9c82
+
+quindi registro un utente di cui controllo la password con lo stesso username visto che non fa check
+su username duplici
+
+la pipeline per loggarsi verifica solo che io abbia username e password corrette
+-> le ho perche mi sono registrato
+
+per determinare se associarmi la sessione con is_admin verifica solo se il mio username 
+e' quello di un admin
+
+faccio login con le mie nuove credenziali e ottengo la flag

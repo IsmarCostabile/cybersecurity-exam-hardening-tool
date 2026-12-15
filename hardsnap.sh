@@ -1,15 +1,19 @@
 #!/bin/bash
 # hardsnap.sh - genera uno script bash dalle modifiche fatte a un server Debian
 #
-#   ./hardsnap.sh start                  PRIMA di iniziare: salva lo stato
-#   ./hardsnap.sh build hardening.sh     ALLA FINE: genera lo script ("-" = stdout)
+#   ./hardsnap.sh start            PRIMA di iniziare: salva lo stato
+#   ./hardsnap.sh preview          mostra lo script; "+" = righe nuove dall'ultima volta
+#   ./hardsnap.sh preview -f       in un secondo terminale: segue le modifiche dal vivo
+#   ./hardsnap.sh extra            comandi da accodare allo script
+#   ./hardsnap.sh build [FILE]     ALLA FINE: genera hardening.sh ("-" = stdout)
+#   ./hardsnap.sh reset            butta lo snapshot e riparte dallo stato attuale
 #
-# E' anche il motore della TUI (cartella tui/), che lo include nel binario.
+# E' anche il motore della TUI (hardtui/), che lo include nel binario: lo snapshot
+# e' lo stesso, quindi se la TUI si rompe si continua da qui senza perdere niente.
 #
 # Cattura: pacchetti, utenti/gruppi/password/scadenze, contenuto dei file in
 #          $ROOTS, permessi e proprietari di tutto il disco (incl. SUID),
 #          capabilities, servizi, regole iptables.
-# Comandi extra da accodare allo script: scriverli in /root/.hardsnap/extra.sh
 set -u
 export LC_ALL=C PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
 
@@ -23,7 +27,10 @@ ROOTS=(/etc /root /home /opt /srv /usr/local /usr/share/keyrings /var/www /var/s
 ROOTS_RE='^/(etc|root|home|opt|srv|usr/local|usr/share/keyrings|var/www|var/spool/cron)/'
 MAX_NEW=300     # oltre questo numero di file nuovi fuori da /etc: solo un TODO
 
-[ "$(id -u)" -eq 0 ] || { echo "Eseguire come root" >&2; exit 1; }
+if [ "$(id -u)" -ne 0 ]; then
+    command -v sudo > /dev/null && exec sudo bash "$SELF" "$@"
+    echo "Servono i permessi di root: entra con 'su -' e riprova" >&2; exit 1
+fi
 
 # Percorsi da ignorare: specifici della macchina, generati, o pericolosi
 skip() {
@@ -35,7 +42,7 @@ skip() {
         /etc/ssh/ssh_host_*|/etc/ssl/certs/ca-certificates.crt|/etc/ssl/*/ssl-cert-snakeoil.*) return 0 ;;
         /etc/alternatives/*|/etc/rc?.d/*) return 0 ;;
         /etc/systemd/system/*.wants/*|/etc/systemd/system/*.requires/*) return 0 ;;
-        "$S"|"$S"/*|"$SELF"|"${HARDSNAP_SKIP:-$SELF}") return 0 ;;
+        "$S"|"$S"/*|"$SELF"|"${HARDSNAP_SKIP:-$SELF}"|*/hardtui|*/hardtui-a??64) return 0 ;;
         */.git/*|*/__pycache__/*|*/.cache/*|*/.local/share/*|*/.local/state/*|*/.config/htop/*) return 0 ;;
         */.bash_history|*/.python_history|*/.viminfo|*/.lesshst|*/.wget-hsts|*/.selected_editor) return 0 ;;
         */.sudo_as_admin_successful|*/.ssh/known_hosts|*/.ssh/known_hosts.old) return 0 ;;
@@ -92,7 +99,7 @@ state() {   # $1 = directory in cui salvare lo stato
 }
 
 start() {
-    [ -e "$B" ] && { echo "Snapshot gia' presente in $S (cancellalo per rifarlo)" >&2; exit 1; }
+    [ -e "$B" ] && { echo "Snapshot del $(cat "$B/date") gia' presente: puoi continuare (per rifarlo: bash $0 reset)" >&2; exit 1; }
     # cartella provvisoria: uno snapshot interrotto a meta' non deve sembrare valido
     rm -rf "$S/tmp"; mkdir -p "$S/tmp" || exit 1
     chmod 700 "$S"
@@ -143,7 +150,7 @@ changed_files() {
         p !~ "^/etc/" && (p in own) {next}
         p ~ "^/home/[^/]+/" {r=p; sub("^/home/[^/]+/","",r); if ((r m) in skel) next}
         {print "N" p}
-    ' k=c "$A/conffiles" k=o "$A/owned" k=g "$GEN" k=b "$B/sums" k=a "$A/sums" |
+    ' k=c "$A/conffiles" k=o "$A/owned" k=g "$GEN" <(md5sum < "$SELF" | cut -c1-32) k=b "$B/sums" k=a "$A/sums" |
     while IFS= read -r f; do
         case "$f" in
             N*) skip_new "${f#N}" && continue ;;
@@ -268,6 +275,7 @@ perms() {           # permessi cambiati su file che esistevano gia'
         k=e "$A/emit" k=b "$B/perms" k=a "$A/perms" |
     while IFS=$'\t' read -r t f m o; do
         case "$f" in "$SELF"|"${HARDSNAP_SKIP:-$SELF}"|*/.bash_history|*/.viminfo|*/.lesshst) continue ;; esac
+        grep -qxF -- "$f" "$GEN" && continue
         # chown azzera SUID/SGID, quindi chmod va sempre dopo
         [ "$t" = o ] && printf 'chown %s %q\n' "$o" "$f"
         printf 'chmod %s %q\n' "$m" "$f"
@@ -518,22 +526,140 @@ build() {
     fi
 }
 
-case "${1:-}" in
-    start) start ;;
-    build)
-        out=${2:-hardening.sh}
-        [ -f "$B/sums" ] || { echo "Manca lo snapshot: esegui prima '$0 start'" >&2; exit 1; }
-        umask 077       # lo script contiene gli hash delle password
-        touch "$GEN"
-        dest=${HARDSNAP_OUT:-$out}
-        [ "$dest" = - ] || { dest=$(readlink -f "$dest"); grep -qxF -- "$dest" "$GEN" || echo "$dest" >> "$GEN"; }
-        build > "$S/out" || exit 1
-        sum=$(md5sum < "$S/out"); sum=${sum%% *}
-        grep -qxF "$sum" "$GEN" || echo "$sum" >> "$GEN"
-        bash -n "$S/out" || exit 1
-        [ "$out" = - ] && { cat "$S/out"; exit; }
-        cat "$S/out" > "$out" && chmod 700 "$out" || exit 1
-        echo "Creato $out: rileggilo e controlla i TODO."
-        grep -n '^# TODO' "$out" || true ;;
-    *) echo "Uso: $0 start | build [file]" >&2; exit 1 ;;
+# ------------------------------------------------------------------- comandi
+
+die() { echo "$*" >&2; exit 1; }
+
+lock() {            # preview -f e build possono girare insieme da due terminali
+    [ -f "$B/sums" ] || die "Manca lo snapshot: esegui prima 'bash $0 start'"
+    exec 9> "$S/lock"
+    flock 9
+}
+
+known() { grep -qxF -- "$1" "$GEN"; }
+
+generate() {        # -> $S/out
+    local sum
+    umask 077       # lo script contiene gli hash delle password
+    touch "$GEN"
+    build > "$S/out" || exit 1
+    sum=$(md5sum < "$S/out"); sum=${sum%% *}
+    known "$sum" || echo "$sum" >> "$GEN"
+    bash -n "$S/out" || exit 1
+}
+
+save() {            # $1 = file da creare
+    local dest sum i=1
+    dest=$(readlink -f -- "$1") && [ ! -d "$dest" ] || die "Percorso non valido: $1"
+    touch "$GEN"
+    if [ -e "$dest" ]; then
+        sum=$(md5sum < "$dest"); sum=${sum%% *}
+        known "$dest" || known "$sum" ||
+            die "$1 esiste gia' e non e' stato creato da hardsnap: scegli un altro nome"
+        known "$sum" && sum=
+    fi
+    known "$dest" || echo "$dest" >> "$GEN"
+    generate
+    if [ -n "${sum:-}" ]; then      # corretto a mano: non si sovrascrive
+        while [ -e "$dest.$i.bak" ]; do i=$((i + 1)); done
+        mv "$dest" "$dest.$i.bak" || exit 1
+        echo "Versione precedente salvata in $dest.$i.bak"
+    fi
+    cat "$S/out" > "$dest" && chmod 700 "$dest" || exit 1
+    # con sudo il file va all'utente vero, che cosi' puo' scaricarlo via scp
+    [ -n "${SUDO_UID:-}" ] && chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$dest"
+    echo "Creato $dest: rileggilo prima di consegnarlo."
+    grep -n '^# TODO' "$dest" | sed 's/^/  riga /'
+}
+
+# Colora lo script $2 segnando le differenze da $1. Con $3=1 mostra solo quelle
+# (anche le righe sparite), precedute dal file a cui appartengono.
+show() {
+    diff --old-line-format='-%L' --new-line-format='+%L' --unchanged-line-format=' %L' "$1" "$2" |
+    tr -d '\000-\010\013-\037\177' |
+    awk -v live="${3:-0}" '
+        BEGIN {dim="\033[90m"; blue="\033[1;34m"; off="\033[0m"}
+        {
+            k=substr($0,1,1); l=substr($0,2); c=""; opener=0; close_=0
+            if (k == "-") {
+                if (!live) next
+                c="\033[31m"
+            } else if (end != "") {
+                if (l == end) {close_=1; c=dim}
+                else if (l ~ /^[ \t]*(#|$)/) c=dim
+            } else if (match(l, /<<\047FINE_[A-Z]+\047$/)) {
+                end=substr(l, RSTART+3, RLENGTH-4); file=l; opener=1; c=blue
+            } else if (l ~ /^# TODO/) c="\033[1;33m"
+            else if (l ~ /^#/) c=dim
+            if (!live || k != " ") {
+                if (live && end != "" && file != "" && !opener) print "  " blue file off
+                file=""
+                print (k == "+" ? "\033[1;32m+" off : k) " " c l off
+            }
+            if (close_) {end=""; file=""}
+        }'
+}
+
+preview() {
+    local n
+    ( lock; generate; cp "$S/out" "$S/new" ) || exit 1
+    # in una pipe o in un file: lo script e basta
+    [ -t 1 ] || { cat "$S/new"; return; }
+    [ -f "$S/seen" ] || cp "$S/new" "$S/seen"
+    if command -v less > /dev/null; then
+        show "$S/seen" "$S/new" | LC_ALL=C.UTF-8 less -RFX
+    else
+        show "$S/seen" "$S/new"
+    fi
+    mv "$S/new" "$S/seen"
+    n=$(grep -c '^# TODO' "$S/seen")
+    echo "--- $(wc -l < "$S/seen") righe, $n TODO (+ = novita' dall'ultima preview)"
+}
+
+follow() {
+    ( lock; generate; cp "$S/out" "$S/live" ) || exit 1
+    show "$S/live" "$S/live"
+    echo "--- in attesa di modifiche (Ctrl+C per uscire)"
+    while sleep 2; do
+        ( lock; generate; cp "$S/out" "$S/live.new" ) || continue
+        cmp -s "$S/live" "$S/live.new" && continue
+        echo "--- $(date +%H:%M:%S)"
+        show "$S/live" "$S/live.new" 1
+        mv "$S/live.new" "$S/live"
+    done
+}
+
+extra() {
+    local e
+    [ -d "$S" ] || die "Manca lo snapshot: esegui prima 'bash $0 start'"
+    for e in "${EDITOR:-}" nano vim vi; do
+        [ -n "$e" ] && command -v "${e%% *}" > /dev/null && { LC_ALL=C.UTF-8 $e "$S/extra.sh"; return; }
+    done
+    die "Nessun editor: aggiungi i comandi con  echo 'COMANDO' >> $S/extra.sh"
+}
+
+reset() {
+    local ans
+    printf "Cancello lo snapshot in %s? Le modifiche gia' fatte non finiranno nello script [s/N] " "$S"
+    read -r ans
+    case "$ans" in [sS]|[sS][iI]) ;; *) die "Annullato" ;; esac
+    # "generated" serve ancora per riconoscere i vecchi script
+    [ ! -d "$S" ] || find "$S" -mindepth 1 -maxdepth 1 ! -name generated ! -name hardsnap.sh -exec rm -rf {} +
+    start
+}
+
+case "${1:-} ${2:-}" in
+    "start ")      start ;;
+    "preview ")    preview ;;
+    "preview -f")  follow ;;
+    "extra ")      extra ;;
+    "reset ")      reset ;;
+    "build -")
+        lock
+        [ -z "${HARDSNAP_OUT:-}" ] || grep -qsxF -- "$(readlink -f "$HARDSNAP_OUT")" "$GEN" ||
+            readlink -f "$HARDSNAP_OUT" >> "$GEN"
+        generate
+        cat "$S/out" ;;
+    "build "*)     lock; save "${2:-hardening.sh}" ;;
+    *) die "Uso: bash $0 start | preview [-f] | extra | build [FILE] | reset" ;;
 esac
