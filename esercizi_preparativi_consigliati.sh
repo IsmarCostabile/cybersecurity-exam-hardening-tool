@@ -45,6 +45,8 @@ find -type f -executable -perm -4000 -ls -xdev 2>/dev/null
 
 # Creare uno unit file di Systemd per permettere una shell aperta a tutti sulla rete (netcat in modalità listen con il processo /bin/bash) e provare a connettersi dalla propria macchina usando netcat
 
+# ARTICOLO UTILE: https://medium.com/@zm8870672/bind-and-reverse-shells-with-netcat-and-socat-linux-windows-6e832e583830
+
 # assicurarsi che la versione di netcat installata supporti -e
 # se non la supporta installare una che lo supporti
     apt install netcat-traditional

@@ -1,0 +1,5 @@
+command to get it
+
+cowsay "$(cat /flag.txt)"
+
+flag{1t's_4_l0ng_fl4g_but_s0me0n3_h4d_t0_re4d_1t!}  
